@@ -168,6 +168,7 @@
   </div>
   <img id="drag" alt="">
 
+  <div id="menu"></div>
   <div class="screen" id="start" style="display:flex">
     <h1>SCP – CONTAINMENT BREACH</h1>
     <h2>WEB PORT · SCP-173 CHAMBER · real room mesh, models, textures &amp; sounds from the repo</h2>
@@ -210,6 +211,36 @@
 </div>
 <div id="rotate">Rotate your device<br>to landscape</div>
 </div>
+<style>#menu{position:absolute;inset:0;z-index:6;background:#000;overflow:hidden;font-family:"CBcour","Courier New",monospace;color:#fff;--u:1px;user-select:none;-webkit-user-select:none}
+#menu *{box-sizing:border-box}
+#menu .mback{position:absolute;left:0;top:0;height:100%;width:calc(var(--u)*1365);background:url("GFX/menu/back.jpg") 0 0/100% 100% no-repeat}
+#menu .m173{position:absolute;right:0;bottom:0;height:calc(var(--u)*441);width:calc(var(--u)*312);background:url("GFX/menu/173back.jpg") 0 0/100% 100% no-repeat}
+#menu .mfoot{position:absolute;left:50%;bottom:calc(var(--u)*20);width:calc(var(--u)*550);height:calc(var(--u)*60);margin-left:calc(var(--u)*-275);background:url("GFX/menu/scptext.jpg") 0 0/100% 100% no-repeat}
+#menu .mfx{position:absolute;color:rgb(50,50,50);font-size:calc(var(--u)*24);transform:translateX(-50%);white-space:nowrap;display:none;pointer-events:none}
+#menu .mmain{position:absolute;inset:0}
+#menu .mframe,#menu .mbtn,#menu .mtick{position:absolute;background:url("GFX/menu/menuwhite.jpg") 0 0/calc(var(--u)*512) calc(var(--u)*512)}
+#menu .minner{position:absolute;inset:calc(var(--u)*3);background:#000;pointer-events:none}
+#menu .mtick .minner{inset:calc(var(--u)*2)}
+#menu .mtick.on::after{content:"";position:absolute;inset:calc(var(--u)*4);background:#c8c8c8}
+#menu .mtick:hover .minner{background:#323232}
+#menu .mtick:hover.on::after{background:#fff}
+#menu .mtick{cursor:pointer}
+#menu .mbtn{cursor:pointer}
+#menu .mbtn:hover .minner{background:#1e1e1e;inset:calc(var(--u)*4)}
+#menu .mtxt{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:calc(var(--u)*40);pointer-events:none;white-space:nowrap}
+#menu .mbtn.small .mtxt{font-size:calc(var(--u)*34)}
+#menu .mtxt.big{font-size:calc(var(--u)*40)}
+#menu .mlabel{position:absolute;font-size:calc(var(--u)*22);white-space:nowrap;line-height:1}
+#menu .mrow{position:absolute;font-size:calc(var(--u)*21);line-height:1.25}
+#menu .minput{position:absolute;background:#000;color:#fff;border:calc(var(--u)*2) solid #fff;font:calc(var(--u)*22) "CBcour","Courier New",monospace;text-align:center;outline:none;padding:0;border-radius:0}
+#menu .minput:hover,#menu .minput:focus{background:#323232}
+#menu .marrow{position:absolute;cursor:pointer;background:#fff;clip-path:polygon(0 15%,100% 15%,50% 85%)}
+#menu .mrange{position:absolute;accent-color:#ccc}
+#menu .mload{position:absolute;font-size:calc(var(--u)*40);font-weight:700;white-space:nowrap}
+#menu .mbar{position:absolute;border:calc(var(--u)*2) solid #fff}
+#menu .mfill{height:100%;background:#c8c8c8;width:0}
+@font-face{font-family:"CBcour";src:url("GFX/font/cour/Courier New.ttf")}
+</style>
 <style>
   #con{position:absolute;left:0;right:0;top:0;height:46%;z-index:20;display:none;flex-direction:column;background:rgba(0,0,0,.82);border-bottom:.2cqw solid #888;font:1.7cqw/1.35 "Courier New",monospace;color:#ddd;-webkit-user-select:text;user-select:text;touch-action:auto}
   #con.open{display:flex}
@@ -227,7 +258,7 @@
 </style>
 <div id="con"><div id="conlog"></div><div id="conrow"><b>&gt;</b><input id="conin" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="conb" id="consend" type="button">SEND</button><button class="conb" id="conclose" type="button">CLOSE</button></div></div>
 
-<script src="js/engine.js?v=1796119382"></script>
-<script src="js/game.js?v=1796119382"></script>
+<script src="js/engine.js?v=1796140446"></script>
+<script src="js/game.js?v=1796140446"></script>
 </body>
 </html>

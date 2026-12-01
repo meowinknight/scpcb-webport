@@ -3474,7 +3474,7 @@ function tpToRoom(r){
       return 'special rooms: ' + sp.join(', ') + '\nuse: tp <room|scp number|x,y> e.g. tp 914, tp 1162, tp scps, tp 12,5\nscp numbers: ' + Object.keys(SCP_ROOMS).join(' ');
     },
     give(a){ if(a[0] && !TPL[a[0]] && GIVE_ALIAS[String(a[0]).toLowerCase()]) a = [GIVE_ALIAS[String(a[0]).toLowerCase()], ...a.slice(1)]; return baseGive(a); },
-    ver(){ return 'build 1201-1205'; },
+    ver(){ return 'build 1201-1754'; },
     '205'(a){ if(!E205.R) return 'no SCP-205 room on this map'; E205.state = a[0] !== undefined ? Math.max(0, +a[0] || 0) : 1; E205.st2 = 0; E205.st3 = 0; return 'SCP-205 event state ' + E205.state + '  (1 = start; 13 = everyone shown; 65 = trigger the ending; 0 = off)'; },
     noclip(){ S.NoClip = !S.NoClip; S.DropSpeed = 0; return 'noclip ' + (S.NoClip ? 'ON  (WASD/stick fly toward where you look, Space up, C down, Shift fast)' : 'OFF'); },
     scp(){ return 'SCP items (give <key>): ' + Object.keys(TPL).filter(k => /^(scp|nav|nvg|1123|doc|badge|emptycup|radio|clipboard|lostkey|coin|ticket|oldbadge|key|bat|supergasmask|gasmask)/.test(k)).join(' ') + '\naliases: 714 1025 860 1123 1499 500 nvg nav 310 ultimate\nteleports: tp <scp number> (see "rooms"); illnesses: disease <cold|pox|cancer|appendicitis|asthma|cardiac|cure>'; },
@@ -3549,7 +3549,7 @@ async function boot(){
     await Eng.loadManifest();
     await Eng.loadMaterials('Data/materials.ini');
     audio();
-    const roomP = (async () => { const sd = new URLSearchParams(location.search).get('seed') || String(Math.floor(Math.random()*1e9)); MAP = generateMap(sd); const r = await Eng.loadRoom('GFX/map/173_opt.rmesh', { defer:true }); for(const R of MAP.rooms){ if(R.start) continue; await Eng.loadRoom(R.file, { into:r, x:R.wx, z:R.wz, yaw:R.angle, defer:true }); } Eng.finishRoom(r); DOOR_SPECS.push(...MAP.doors); if(MAP.r914) DOOR_SPECS.push(...make914Doors(MAP.r914)); DOOR_SPECS.push(...makeSpecialDoors(MAP.rooms)); return r; })();
+    const roomP = (async () => { const sd = window.__menuSeed || new URLSearchParams(location.search).get('seed') || String(Math.floor(Math.random()*1e9)); MAP = generateMap(sd); const r = await Eng.loadRoom('GFX/map/173_opt.rmesh', { defer:true }); for(const R of MAP.rooms){ if(R.start) continue; await Eng.loadRoom(R.file, { into:r, x:R.wx, z:R.wz, yaw:R.angle, defer:true }); } Eng.finishRoom(r); DOOR_SPECS.push(...MAP.doors); if(MAP.r914) DOOR_SPECS.push(...make914Doors(MAP.r914)); DOOR_SPECS.push(...makeSpecialDoors(MAP.rooms)); return r; })();
     const sndP = Eng.audio.loadAll([...SOUND_LIST, ...Object.values(AMB_FILES)]);
     ROOM = await roomP;
     // item models (shared meshes, per-template texture override)
@@ -3584,5 +3584,166 @@ async function boot(){
 }
 window.__scp = { E939, D1499, enter1499, E2S2, DOORS, E012, E205, N372, E1048, B1048, E1123, trigger1123, Inventory, setHit1(){ mouseHit1 = true; }, update1162, use1123, updateScpFx, in1123Room, get M914(){ return M914; }, use914, spawnItem, NAV, get MAP(){ return MAP; }, DOORS, useDoor, GUARD, CON, conRun, setConsole, S, Inventory, get items(){return items;}, keys, hit, TPL, setF:(v)=>{F=v;}, pickItem, shoot, dropItem, kill, get F(){return F;}, Eng, get ROOM(){return ROOM;} };
 
-boot();
+// ---------------- Main menu (port of Menu.bb UpdateMainMenu; DOM instead of Blitz draw calls) ----------------
+const MENU = (() => {
+  const root = document.getElementById('menu'); if(!root) return null;
+  const stage = document.getElementById('stage');
+  const U = n => 'calc(var(--u)*' + n + ')';
+  const place = (el, x, y, w, h) => { const s = el.style; s.left = U(x); s.top = U(y); if(w!==undefined){ s.width = U(w); s.height = U(h); } return el; };
+  const mk = (cls, parent, txt) => { const e = document.createElement('div'); e.className = cls; if(txt!==undefined) e.textContent = txt; (parent||root).appendChild(e); return e; };
+  function fit(){ root.style.setProperty('--u', (stage.clientHeight / 1024) + 'px'); }
+  fit(); addEventListener('resize', fit); setInterval(fit, 700);
+
+  // sounds / music
+  const clickSnd = () => { try{ const a = new Audio('SFX/Interact/Button.ogg'); a.volume = .7; a.play().catch(()=>{}); }catch(e){} };
+  let music = null, musicOn = false;
+  function startMusic(){
+    if(musicOn) return; musicOn = true;
+    try{ music = new Audio('SFX/Music/Menu.ogg'); music.loop = true; music.volume = .5; music.play().catch(()=>{ musicOn = false; }); }catch(e){}
+  }
+  function stopMusic(){
+    if(!music) return; const m = music; music = null;
+    const t = setInterval(()=>{ m.volume = Math.max(0, m.volume - .05); if(m.volume <= 0){ m.pause(); clearInterval(t); } }, 60);
+  }
+  root.addEventListener('pointerdown', startMusic);
+  root.addEventListener('keydown', e => e.stopPropagation(), true);
+  root.addEventListener('keyup', e => e.stopPropagation(), true);
+
+  // static background layers
+  const back = mk('mback'); const f173 = mk('m173'); const fx = mk('mfx'); const foot = mk('mfoot');
+  const main = mk('mmain');
+
+  // flickering text (Menu.bb: MenuBlinkTimer(1))
+  const STRS = ["DON'T BLINK","DON'T BLINK","DON'T BLINK","Secure. Contain. Protect.","Secure. Contain. Protect.","You want happy endings? Fuck you.","You want happy endings? Fuck you.","You want happy endings? Fuck you.","Sometimes we would have had time to scream.","Sometimes we would have had time to scream.","Sometimes we would have had time to scream.","NIL","NO","black white black white black white gray","Stone does not care","9341","It controls the doors","e8m106]af173o+079m895w914","NIL","It has taken over everything","The spiral is growing",'"Some kind of gestalt effect due to massive reality damage."'];
+  let bT0 = 1, bD0 = 0, t1 = 1, d1 = 0, sx = 800, sy = 300, str = '';
+  const R = (a,b) => a + Math.floor(Math.random()*(b-a+1));
+  let last = performance.now();
+  function tick(){
+    const now = performance.now(), dt = Math.min(100, now - last); last = now;
+    if(root.style.display === 'none') return;
+    const F = dt / (1000/70);
+    // 173 blink
+    f173.style.display = ((Math.floor(now) % bT0) >= R(0, bD0)) ? 'block' : 'none';
+    if(R(1,300) === 1){ bT0 = R(4000, 8000); bD0 = R(200, 500); }
+    t1 -= F;
+    if(t1 < d1){
+      fx.style.display = 'block'; fx.textContent = str; place(fx, sx + R(-5,5), sy + R(-5,5));
+      if(t1 < 0){ t1 = R(700,800); d1 = R(10,35); sx = R(700,1000); sy = R(100,600); str = STRS[R(0, STRS.length-1)]; }
+    } else fx.style.display = 'none';
+  }
+  setInterval(tick, 16);
+
+  // widgets
+  const frame = (parent, x, y, w, h) => { const f = mk('mframe', parent); place(f, x, y, w, h); mk('minner', f); return f; };
+  const button = (parent, x, y, w, h, txt, big, fn) => {
+    const b = mk('mbtn' + (big === false ? ' small' : ''), parent); place(b, x, y, w, h); mk('minner', b); mk('mtxt', b, txt);
+    b.addEventListener('click', e => { e.stopPropagation(); clickSnd(); fn(); }); return b;
+  };
+  const tick_ = (parent, x, y, on, fn, locked) => {
+    const t = mk('mtick' + (on ? ' on' : ''), parent); place(t, x, y, 20, 20); mk('minner', t);
+    if(!locked) t.addEventListener('click', e => { e.stopPropagation(); clickSnd(); fn(!on); }); return t;
+  };
+  const input = (parent, x, y, w, h, val, max, fn) => {
+    const i = document.createElement('input'); i.className = 'minput'; i.value = val; i.maxLength = max; i.spellcheck = false; i.autocomplete = 'off';
+    parent.appendChild(i); place(i, x, y, w, h); i.addEventListener('input', () => fn(i)); return i;
+  };
+  const label = (parent, x, y, txt, color) => { const l = mk('mlabel', parent, txt); place(l, x, y); if(color) l.style.color = color; return l; };
+
+  // state
+  const DIFF = [
+    { name:'Safe',   col:'rgb(120,150,50)', desc:'The game can be saved any time. However, as in the case of SCP Objects, a Safe classification does not mean that handling it does not pose a threat.', perma:false, aggr:false, save:'anywhere', other:0 },
+    { name:'Euclid', col:'rgb(200,200,0)',  desc:'In Euclid difficulty, saving is only allowed at specific locations marked by lit up computer screens. Euclid-class objects are inherently unpredictable, so that reliable containment is not always possible.', perma:false, aggr:false, save:'screens', other:1 },
+    { name:'Keter',  col:'rgb(200,0,0)',    desc:'Keter-class objects are considered the most dangerous ones in Foundation containment. The same can be said for this difficulty level: the SCPs are more aggressive, and you have only one life - when you die, the game is over. ', perma:true, aggr:true, save:'quit', other:2 },
+    { name:'Custom', col:'rgb(255,255,255)', desc:'', custom:true, perma:false, aggr:true, save:'anywhere', other:1 },
+  ];
+  const OTHER = ['Easy','Normal','Hard'];
+  const st = { tab:0, name:'', seed:'', intro:true, diff:0, loading:false };
+
+  function randomSeed(){
+    if(R(1,15) === 1) return ['NIL','NO','d9341','5CP_I73','DONTBLINK','CRUNCH','die','HTAED','rustledjim','larry','JORGE','dirtymetal','whatpumpkin'][R(0,12)];
+    let s = ''; const n = R(4,8);
+    for(let i=0;i<n;i++) s += (R(1,3) === 1) ? String(R(0,9)) : String.fromCharCode(R(97,122));
+    return s;
+  }
+
+  function render(){
+    main.innerHTML = '';
+    if(st.loading){ renderLoading(); return; }
+    if(st.tab === 0){
+      ['NEW GAME','LOAD GAME','OPTIONS','QUIT'].forEach((t,i) => button(main, 159, 286 + 100*i, 400, 70, t, true, () => {
+        if(i === 0){ st.seed = randomSeed(); st.tab = 1; render(); }
+        else if(i === 1){ st.tab = 2; render(); }
+        else if(i === 2){ st.tab = 3; render(); }
+        else { try{ window.close(); }catch(e){} document.title = 'SCP – Containment Breach'; root.classList.add('quit'); main.innerHTML = ''; const q = mk('mlabel', main, 'You can close this tab now.'); place(q, 159, 300); }
+      }));
+      return;
+    }
+    // sub tabs: header frame + BACK
+    frame(main, 159, 286, 400, 70);
+    const title = ['','NEW GAME','LOAD GAME','OPTIONS'][st.tab]; const h = mk('mtxt big', main, title); place(h, 159, 286, 400, 70);
+    button(main, 579, 286, 160, 70, 'BACK', false, () => { st.tab = 0; render(); });
+    const x = 160, y = 376;
+    if(st.tab === 1){
+      frame(main, x, y, 580, 330);
+      label(main, x+20, y+20, 'Name:');
+      input(main, x+150, y+15, 200, 30, st.name, 15, i => { i.value = i.value.replace(/[:.\/\\<>|?"*]/g,''); st.name = i.value; });
+      label(main, x+20, y+60, 'Map seed:');
+      input(main, x+150, y+55, 200, 30, st.seed, 15, i => { st.seed = i.value; });
+      label(main, x+20, y+110, 'Enable intro sequence:');
+      tick_(main, x+280, y+110, st.intro, v => { st.intro = v; render(); });
+      label(main, x+20, y+150, 'Difficulty:');
+      DIFF.forEach((d,i) => { tick_(main, x+20, y+180+30*i, st.diff === i, () => { st.diff = i; render(); }); label(main, x+60, y+180+30*i, d.name, d.col); });
+      frame(main, x+150, y+155, 410, 150);
+      const D = DIFF[st.diff];
+      if(D.custom){
+        tick_(main, x+160, y+165, D.perma, v => { D.perma = v; if(v) D.save = 'quit'; render(); }); label(main, x+200, y+165, 'Permadeath');
+        tick_(main, x+160, y+195, D.save === 'anywhere' && !D.perma, v => { D.save = v ? 'anywhere' : 'screens'; render(); }, D.perma); label(main, x+200, y+195, 'Save anywhere');
+        tick_(main, x+160, y+225, D.aggr, v => { D.aggr = v; render(); }); label(main, x+200, y+225, 'Aggressive NPCs');
+        const ar = mk('marrow', main); place(ar, x+155, y+251, 21, 21);
+        ar.addEventListener('click', e => { e.stopPropagation(); clickSnd(); D.other = (D.other + 1) % 3; render(); });
+        label(main, x+200, y+255, 'Other difficulty factors: ' + OTHER[D.other]);
+      } else {
+        const d = mk('mrow', main, D.desc); place(d, x+160, y+160, 390, 140);
+      }
+      button(main, x+420, y+350, 160, 70, 'START', true, begin);
+    } else if(st.tab === 2){
+      frame(main, x, y, 580, 296);
+      label(main, x+20, y+20, 'No saved games.');
+    } else if(st.tab === 3){
+      frame(main, x, y, 580, 330);
+      label(main, x+20, y+20, 'Master volume:');
+      const r = document.createElement('input'); r.type = 'range'; r.min = 0; r.max = 100; r.value = Math.round((window.__masterVol ?? .9) * 100); r.className = 'mrange'; main.appendChild(r); place(r, x+200, y+18, 300, 24);
+      r.addEventListener('input', () => { window.__masterVol = r.value / 100; if(music) music.volume = r.value/200; });
+      label(main, x+20, y+70, 'Options such as graphics and controls');
+      label(main, x+20, y+95, 'use the defaults of the original game');
+      label(main, x+20, y+120, '(mouse: sensitivity 0, smoothing 1.0).');
+      label(main, x+20, y+170, 'The map seed and the difficulty chosen under');
+      label(main, x+20, y+195, 'NEW GAME define the generated facility.');
+    }
+  }
+
+  // START → load the game with the seed, then reveal the in-game briefing screen
+  function begin(){
+    let seed = (st.seed || '').trim(); if(!seed) seed = String(Date.now() % 1000000000);
+    window.__menuSeed = seed; window.__difficulty = DIFF[st.diff]; window.__saveName = st.name || 'untitled';
+    st.loading = true; stopMusic(); render();
+    try{ window.__boot(); }catch(e){ console.error(e); }
+  }
+  let lt = null;
+  function renderLoading(){
+    const l = mk('mload', main, 'LOADING 0%'); place(l, 159, 330);
+    const bar = mk('mbar', main); place(bar, 159, 390, 400, 24); const fill = mk('mfill', bar);
+    lt = setInterval(() => {
+      const go = document.getElementById('go');
+      l.textContent = go.textContent; const m = /(\d+)%/.exec(go.textContent); fill.style.width = (m ? m[1] : (go.disabled ? 0 : 100)) + '%';
+      if(/FAILED/.test(go.textContent)){ clearInterval(lt); l.textContent = 'FAILED TO LOAD'; }
+      else if(!go.disabled){ clearInterval(lt); root.style.display = 'none'; }
+    }, 100);
+  }
+  render();
+  return { st, render };
+})();
+
+window.__boot = boot;
+if(new URLSearchParams(location.search).get("seed")){ const m = document.getElementById("menu"); if(m) m.style.display = "none"; boot(); }
 })();

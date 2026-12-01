@@ -625,6 +625,11 @@
 "sfx/step/scp/stepscp1.ogg": "SFX/Step/SCP/StepSCP1.ogg",
 "sfx/step/scp/stepscp2.ogg": "SFX/Step/SCP/StepSCP2.ogg",
 "sfx/step/scp/stepscp3.ogg": "SFX/Step/SCP/StepSCP3.ogg",
-"sfx/step/scp/stepscp4.ogg": "SFX/Step/SCP/StepSCP4.ogg"
+"sfx/step/scp/stepscp4.ogg": "SFX/Step/SCP/StepSCP4.ogg",
+"gfx/menu/back.jpg": "GFX/menu/back.jpg",
+"gfx/menu/scptext.jpg": "GFX/menu/scptext.jpg",
+"gfx/menu/173back.jpg": "GFX/menu/173back.jpg",
+"gfx/menu/menublack.jpg": "GFX/menu/menublack.jpg",
+"sfx/music/menu.ogg": "SFX/Music/Menu.ogg"
 }
 }
