@@ -3247,6 +3247,7 @@ function _step939(n, spd){
   const fx = -sinD(n.yaw), fz = cosD(n.yaw), pos = [n.x, n.y, n.z];
   Eng.moveCollider(pos, fx*spd*F, 0, fz*spd*F, 0.3, 0.3); n.x = pos[0]; n.z = pos[2];
 }
+function _gy939(n){ const g = Eng.groundAt(n.x, n.y + 0.3, n.z, 2); if(g) n.gy = g.y; return n.gy !== undefined ? n.gy : n.y - 0.28; }
 function _snd939(n, file){ if(n.snd && n.snd.playing) return; n.snd = play2(file, n.x, n.y, n.z, 10, 1); }
 function _dog939(n){
   const R = E939.R, noTarget = S.NoTarget;
@@ -3398,7 +3399,7 @@ function push939(list){
   for(const n of E939.dogs){
     if(n.state >= 66 || !n.mdl || Math.hypot(n.x - S.x, n.z - S.z) > 30) continue;
     n.mdl.setFrame(Math.round(n.frame));
-    list.push({ mdl:n.mdl, M:Eng.mat.trs([n.x, n.y - 0.28, n.z], n.yaw, -90, 0, [n.s, n.s, n.s]), amb:0.6, dir:0.4 });
+    list.push({ mdl:n.mdl, M:Eng.mat.trs([n.x, _gy939(n), n.z], n.yaw, -90, 0, [n.s, n.s, n.s]), amb:0.6, dir:0.4 });
   }
 }
 
@@ -3474,7 +3475,7 @@ function tpToRoom(r){
       return 'special rooms: ' + sp.join(', ') + '\nuse: tp <room|scp number|x,y> e.g. tp 914, tp 1162, tp scps, tp 12,5\nscp numbers: ' + Object.keys(SCP_ROOMS).join(' ');
     },
     give(a){ if(a[0] && !TPL[a[0]] && GIVE_ALIAS[String(a[0]).toLowerCase()]) a = [GIVE_ALIAS[String(a[0]).toLowerCase()], ...a.slice(1)]; return baseGive(a); },
-    ver(){ return 'build 1201-1754'; },
+    ver(){ return 'build 1201-2302'; },
     '205'(a){ if(!E205.R) return 'no SCP-205 room on this map'; E205.state = a[0] !== undefined ? Math.max(0, +a[0] || 0) : 1; E205.st2 = 0; E205.st3 = 0; return 'SCP-205 event state ' + E205.state + '  (1 = start; 13 = everyone shown; 65 = trigger the ending; 0 = off)'; },
     noclip(){ S.NoClip = !S.NoClip; S.DropSpeed = 0; return 'noclip ' + (S.NoClip ? 'ON  (WASD/stick fly toward where you look, Space up, C down, Shift fast)' : 'OFF'); },
     scp(){ return 'SCP items (give <key>): ' + Object.keys(TPL).filter(k => /^(scp|nav|nvg|1123|doc|badge|emptycup|radio|clipboard|lostkey|coin|ticket|oldbadge|key|bat|supergasmask|gasmask)/.test(k)).join(' ') + '\naliases: 714 1025 860 1123 1499 500 nvg nav 310 ultimate\nteleports: tp <scp number> (see "rooms"); illnesses: disease <cold|pox|cancer|appendicitis|asthma|cardiac|cure>'; },
@@ -3729,15 +3730,78 @@ const MENU = (() => {
     st.loading = true; stopMusic(); render();
     try{ window.__boot(); }catch(e){ console.error(e); }
   }
-  let lt = null;
-  function renderLoading(){
-    const l = mk('mload', main, 'LOADING 0%'); place(l, 159, 330);
-    const bar = mk('mbar', main); place(bar, 159, 390, 400, 24); const fill = mk('mfill', bar);
+  let lt = null, anyKey = null;
+  const hook = e => { if(anyKey) anyKey(e); };
+  document.addEventListener('keydown', hook, true); document.addEventListener('pointerdown', hook, true);
+  // ---- loading screen (Menu.bb DrawLoading / InitLoadingScreens) ----
+  let LS = null;
+  async function loadLS(){
+    if(LS) return LS;
+    const t = await (await fetch('Loadingscreens/loadingscreens.ini')).text(); LS = []; let cur = null;
+    for(let ln of t.split(/\r?\n/)){
+      ln = ln.trim(); let m;
+      if(ln[0] === '['){ cur = { title: ln.slice(1, -1), txt: [] }; LS.push(cur); }
+      else if(cur && (m = /^([^=]+?)\s*=\s*(.*)$/.exec(ln))){
+        const k = m[1].toLowerCase(), v = m[2];
+        if(k === 'image path') cur.img = v; else if(/^text[1-5]$/.test(k)) cur.txt[+k[4]-1] = v;
+        else if(k === 'disablebackground') cur.nobg = v.trim().toLowerCase() === 'true' || v.trim() === '1';
+        else if(k === 'align x') cur.ax = /left/i.test(v) ? -1 : /right/i.test(v) ? 1 : 0;
+        else if(k === 'align y') cur.ay = /top|up/i.test(v) ? -1 : /bottom|down/i.test(v) ? 1 : 0;
+      }
+    }
+    LS.forEach(l => { l.txt = l.txt.filter(Boolean); });
+    return LS;
+  }
+  const CWM_TXT = ["A very fine radio might prove to be useful.","ThIS PLaCE WiLL BUrN","You cannot control it.","eof9nsd3jue4iwe1fgj","YOU NEED TO TRUST IT","Look my friend in the eye when you address him, isn't that the way of the gentleman?","???____??_???__????n?","Jorge has been expecting you.","Jorge has been expecting you.","???????????","Make her a member of the midnight crew.","oncluded that coming here was a mistake. We have to turn back.","This alloy contains the essence of my life."];
+  async function renderLoading(){
+    main.innerHTML = '';
+    let list = []; try{ list = await loadLS(); }catch(e){ console.warn('loading screens', e); }
+    const ls = list.length ? list[R(0, list.length-1)] : { title:'', txt:[], nobg:true, ax:0, ay:0 };
+    // loading screens were laid out for a 768-high screen: scale = stageHeight/768 → 4/3 u
+    const L = n => 'calc(var(--u)*' + (n * 4/3) + ')';
+    const sh = document.createElement('div'); sh.className = 'lscr'; main.appendChild(sh);
+    const Hh = 768, cy = Hh/2;
+    const pos = (el, x, y) => { el.style.left = x; el.style.top = y; return el; };
+    const setImg = (img, src, w0) => {
+      img.onerror = () => { if(!img.dataset.lc){ img.dataset.lc = 1; img.src = src.replace(/[^\/]+$/, m => m.toLowerCase()); } };
+      img.src = src;
+    };
+    if(!ls.nobg){ const bg = document.createElement('img'); bg.className = 'lbg'; setImg(bg, 'Loadingscreens/loadingback.jpg'); sh.appendChild(bg); }
+    if(ls.img){
+      const im = document.createElement('img'); im.className = 'lpic'; setImg(im, 'Loadingscreens/' + ls.img);
+      im.onload = () => { im.style.width = L(im.naturalWidth); im.style.height = L(im.naturalHeight);
+        im.style.left = ls.ax < 0 ? '0' : ls.ax > 0 ? 'calc(100% - ' + L(im.naturalWidth) + ')' : 'calc(50% - ' + L(im.naturalWidth/2) + ')';
+        im.style.top = ls.ay < 0 ? '0' : ls.ay > 0 ? 'calc(100% - ' + L(im.naturalHeight) + ')' : 'calc(50% - ' + L(im.naturalHeight/2) + ')'; };
+      sh.appendChild(im);
+    }
+    const txt = (cls, y, str) => { const d = document.createElement('div'); d.className = 'ltxt ' + cls; d.style.top = 'calc(50% + ' + L(y) + ')'; d.textContent = str; sh.appendChild(d); return d; };
+    const pct = txt('l1', -100, 'LOADING - 0 %'), title = txt('l2', 80, ls.title), body = txt('l3', 120, '');
+    const bar = document.createElement('div'); bar.className = 'lbar'; bar.style.left = 'calc(50% - ' + L(150) + ')'; bar.style.top = 'calc(50% - ' + L(70) + ')'; bar.style.width = L(304); bar.style.height = L(20); sh.appendChild(bar);
+    const segs = []; for(let i = 0; i < 29; i++){ const s = document.createElement('div'); s.className = 'lseg'; s.style.left = L(3 + 10*i); s.style.top = L(3); s.style.width = L(8); s.style.height = L(14); s.style.display = 'none'; bar.appendChild(s); segs.push(s); }
+    const prompt = txt('l1', 0, 'PRESS ANY KEY TO CONTINUE'); prompt.style.top = 'calc(100% - ' + L(50) + ')'; prompt.style.display = 'none';
+    let ti = 0, done = false, cwmStr = '';
     lt = setInterval(() => {
-      const go = document.getElementById('go');
-      l.textContent = go.textContent; const m = /(\d+)%/.exec(go.textContent); fill.style.width = (m ? m[1] : (go.disabled ? 0 : 100)) + '%';
-      if(/FAILED/.test(go.textContent)){ clearInterval(lt); l.textContent = 'FAILED TO LOAD'; }
-      else if(!go.disabled){ clearInterval(lt); root.style.display = 'none'; }
+      const go = document.getElementById('go'); let p = 0;
+      const m = /(\d+)%/.exec(go.textContent);
+      if(/FAILED/.test(go.textContent)){ clearInterval(lt); pct.textContent = 'FAILED TO LOAD'; return; }
+      if(!go.disabled) p = 100; else if(m) p = Math.min(99, +m[1]);
+      pct.textContent = 'LOADING - ' + p + ' %';
+      const n = Math.max(1, ls.txt.length);
+      if(ls.title !== 'CWM' && p > (100 / n) * (ti + 1) && ti < n - 1) ti++;
+      segs.forEach((s, i) => { s.style.display = (i < Math.floor(298 * (p/100) / 10)) ? 'block' : 'none'; });
+      if(ls.title === 'CWM'){
+        let g = ''; for(let i = 0, c = R(2,9); i <= c; i++) g += String.fromCharCode(R(48,122)); title.textContent = g;
+        if(!cwmStr) cwmStr = CWM_TXT[R(0, CWM_TXT.length-1)];
+        let s2 = cwmStr.split(''); for(let i = 0, c = R(10,15); i < c; i++) s2[R(0, s2.length-1)] = String.fromCharCode(R(130,250)); body.textContent = s2.join('');
+      } else body.textContent = ls.txt[ti] || '';
+      if(p === 100 && !done){
+        done = true; prompt.style.display = 'block';
+        if(ls.title !== 'CWM'){ try{ const a = new Audio('SFX/Horror/Horror8.ogg'); a.volume = .8; a.play().catch(()=>{}); }catch(e){} }
+        setTimeout(() => { anyKey = e => {
+          if(e.type === 'keydown' && ['Shift','Control','Alt','Meta'].includes(e.key)) return;
+          anyKey = null; clearInterval(lt); root.style.display = 'none'; document.getElementById('go').click();
+        }; }, 400);
+      }
     }, 100);
   }
   render();
