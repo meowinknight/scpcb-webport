@@ -191,7 +191,7 @@ function resetState(){
   // place the demo items on the floor in front of the spawn point
   const put = (t,x,z)=>{ const tp=TPL[t]; const g = Eng.groundAt(x, SPAWN.y-0.5, z, 12); items.push({ id:++lastItemId, t:tp, name:tp.name, x, z, y:(g?g.y:SPAWN.y-0.3)+0.01, vy:0, yaw:rand(0,359), picked:false, state:0, dist:99 }); };
   for(const [t,x,z] of ITEM_SPOTS) put(t,x,z);
-  resetGuard(); if(DOOR_MODELS['Door01.x']) resetDoors(); init914(); initSpecials(); scpInit(); initNav(); clearDecals(); hideMsg();
+  if(DOOR_MODELS['Door01.x']) resetDoors(); init914(); initSpecials(); scpInit(); initNav(); clearDecals(); hideMsg();
 }
 
 /* ============================================================
@@ -799,7 +799,6 @@ function updateWorld(){
   updateLightVolume();
   updateItems();
   if(D1499.in){ update1499(); } else {
-  updateGuard();
   updateDoors();
   update914();
   update012();
@@ -851,7 +850,6 @@ function render(){
     if(it.picked || !it.mdl) continue;
     list.push({ mdl: it.mdl, M: Eng.mat.trs([it.x, it.y, it.z], it.yaw, 0, 0, [it.sc,it.sc,it.sc]), amb: 0.5, dir: 0.5 });
   }
-  if(GUARD.mdl && GUARD.enabled) list.push({ mdl: GUARD.mdl, M: Eng.mat.trs([GUARD.x, GUARD.y, GUARD.z], GUARD.yaw, 0, 0, [0.116,0.116,0.116]), amb: 0.5, dir: 0.5 });
   pushDoors(list);
   push914(list);
   push012(list);
@@ -1022,10 +1020,10 @@ function lockPointer(){
 }
 document.addEventListener('pointerlockchange', ()=>{
   locked = document.pointerLockElement === view;
-  if(started && !conOpen && !locked && !S.InvOpen && S.KillTimer>=0 && !fallbackLook) $('pause').style.display='flex';
-  else $('pause').style.display='none';
+  if(started && !conOpen && !locked && !S.InvOpen && S.KillTimer>=0 && !fallbackLook) showPause(true);
+  else showPause(false);
 });
-document.addEventListener('pointerlockerror', ()=>{ fallbackLook = true; $('pause').style.display='none'; showLockHint(); });
+document.addEventListener('pointerlockerror', ()=>{ fallbackLook = true; showPause(false); showLockHint(); });
 function showLockHint(){ setMsg('Mouse capture is blocked here: drag with the left mouse button to look (or use the arrow keys).', TICKS*8); }
 
 function startGame(){
@@ -1043,7 +1041,32 @@ function startGame(){
   }
 }
 $('go').addEventListener('click', startGame);
-$('resume').addEventListener('click', ()=>{ $('pause').style.display='none'; lockPointer(); if(AC && AC.state==='suspended') AC.resume(); });
+function pauseOn(){ return $('pause').style.display === 'flex'; }
+function showPause(on){
+  const el = $('pause'); if(!!on === (el.style.display === 'flex')) return;
+  if(on){
+    const D = window.__difficulty;
+    $('pl1').textContent = 'Difficulty: ' + (D ? D.name : 'Safe'); $('pl2').textContent = 'Save: ' + (window.__saveName || 'untitled'); $('pl3').textContent = 'Map seed: ' + (MAP ? MAP.seed : '');
+    pauseView('main'); el.style.display = 'flex';
+    try{ if(document.pointerLockElement) document.exitPointerLock(); }catch(e){}
+  } else el.style.display = 'none';
+}
+function pauseView(v){
+  $('pmain').style.display = v === 'main' ? 'block' : 'none'; $('popts').style.display = v === 'opts' ? 'block' : 'none'; $('pquit').style.display = v === 'quit' ? 'block' : 'none';
+  $('ptitle').textContent = v === 'opts' ? 'OPTIONS' : v === 'quit' ? 'QUIT?' : 'PAUSED';
+  for(const id of ['pl1','pl2','pl3']) $(id).style.display = v === 'main' ? 'block' : 'none';
+}
+function pauseResume(){ showPause(false); lockPointer(); if(AC && AC.state==='suspended') AC.resume(); }
+$('resume').addEventListener('click', pauseResume);
+$('popt').addEventListener('click', ()=>pauseView('opts'));
+$('pqt').addEventListener('click', ()=>pauseView('quit'));
+$('pback1').addEventListener('click', ()=>pauseView('main')); $('pback2').addEventListener('click', ()=>pauseView('main'));
+$('pquit2').addEventListener('click', ()=>{ location.href = location.pathname; });
+$('pvol').addEventListener('input', e=>{ try{ Eng.audio.master.gain.value = e.target.value/100 * 0.9; }catch(_){} });
+document.addEventListener('keydown', e=>{
+  if(e.code === 'Escape' && started && !conOpen && S.KillTimer >= 0 && !S.InvOpen && (fallbackLook || pauseOn())){ e.preventDefault(); if(pauseOn()) pauseResume(); else showPause(true); }
+});
+{ const ref = document.querySelector('[data-act=reset]'); if(ref){ const b = document.createElement('button'); b.className = 'tb sm'; b.textContent = 'MENU'; b.style.cssText = 'right:22.5cqw;top:3.2cqw'; b.addEventListener('click', ()=>{ if(pauseOn()) pauseResume(); else showPause(true); }); ref.parentNode.insertBefore(b, ref); } }
 $('respawn').addEventListener('click', respawn);
 function respawn(){
   resetState(); $('stage').classList.remove('isdead'); $('dead').style.display='none'; showInv(false); $('held').style.display='none';
@@ -1158,7 +1181,7 @@ let last = performance.now();
 function frame(t){
   requestAnimationFrame(frame);
   const dt = Math.min((t-last)/1000, 0.1); last = t; nowMs = t;
-  const paused = !started || conOpen || S.InvOpen || (!locked && !fallbackLook);
+  const paused = !started || conOpen || S.InvOpen || pauseOn() || (!locked && !fallbackLook);
   F = paused ? 0 : clamp(dt*70, 0.2, 5.0);
   if(started){
     if(F > 0) updateWorld(); else renderHeld(null);
@@ -3404,22 +3427,12 @@ function push939(list){
 }
 
 const CON = {
-  help(){ return 'commands: help, clear, door [<n>|all] [open|close|toggle|lock|unlock], map, seed [<s>], guard [on|off|toggle|reset|here|status], godmode [on|off], heal, hurt <n>, shoot, kill, tp <x> <y> <z>, pos, give <item>, items, debug, reset, close'; },
+  help(){ return 'commands: help, clear, door [<n>|all] [open|close|toggle|lock|unlock], map, seed [<s>], godmode [on|off], heal, hurt <n>, shoot, kill, tp <x> <y> <z>, pos, give <item>, items, debug, reset, close'; },
   clear(){ conLog.textContent = ''; },
   close(){ setConsole(false); },
   door(a){ return doorCmd(a); },
   map(){ const p = MAP.at[(Math.round(S.x/SPACING) + MAP.start.x) + ',' + (Math.round(S.z/SPACING) + MAP.start.y)]; return 'seed ' + MAP.seed + '  ' + MAP.rooms.length + ' rooms, ' + MAP.doors.length + ' doors (' + MAP.lockedCount + ' locked, lead nowhere)\nS = start, 1 dead end, 2 straight, C corner, 3 T, 4 cross' + (p ? '\nyou are in cell (' + p.x + ',' + p.y + ') ' + p.tpl : '') + '\n' + mapAscii(MAP); },
   seed(a){ if(!a.length) return MAP.seed; setTimeout(() => { location.search = '?seed=' + encodeURIComponent(a.join(' ')); }, 50); return 'reloading with seed ' + a.join(' '); },
-  guard(a){
-    const m = (a[0]||'status').toLowerCase();
-    if(m==='on') GUARD.enabled = true;
-    else if(m==='off') GUARD.enabled = false;
-    else if(m==='toggle') GUARD.enabled = !GUARD.enabled;
-    else if(m==='reset'){ GUARD.enabled = true; resetGuard(); return 'guard re-armed at spawn point'; }
-    else if(m==='here'){ GUARD.x = S.x + Math.sin(S.yaw*RAD)*-2; GUARD.z = S.z + Math.cos(S.yaw*RAD)*2; const g = Eng.groundAt(GUARD.x, S.camY, GUARD.z, 12); GUARD.y = g ? g.y : S.camY-1.25; GUARD.on = false; return 'guard moved in front of you'; }
-    else if(m!=='status') throw 'usage: guard [on|off|toggle|reset|here|status]';
-    return 'guard ' + (GUARD.enabled ? 'ENABLED' : 'DISABLED') + (GUARD.enabled && GUARD.on ? ' (alerted)' : '');
-  },
   godmode(a){ S.GodMode = a[0] ? a[0]==='on' || a[0]==='1' : !S.GodMode; return 'godmode ' + (S.GodMode?'ON':'OFF'); },
   heal(){ S.Injuries = 0; S.Bloodloss = 0; S.Infect = 0; return 'healed'; },
   hurt(a){ S.Injuries += parseFloat(a[0]||'0.5'); return 'injuries = ' + S.Injuries.toFixed(2); },
@@ -3475,7 +3488,7 @@ function tpToRoom(r){
       return 'special rooms: ' + sp.join(', ') + '\nuse: tp <room|scp number|x,y> e.g. tp 914, tp 1162, tp scps, tp 12,5\nscp numbers: ' + Object.keys(SCP_ROOMS).join(' ');
     },
     give(a){ if(a[0] && !TPL[a[0]] && GIVE_ALIAS[String(a[0]).toLowerCase()]) a = [GIVE_ALIAS[String(a[0]).toLowerCase()], ...a.slice(1)]; return baseGive(a); },
-    ver(){ return 'build 1201-2302'; },
+    ver(){ return 'build 1201-2306'; },
     '205'(a){ if(!E205.R) return 'no SCP-205 room on this map'; E205.state = a[0] !== undefined ? Math.max(0, +a[0] || 0) : 1; E205.st2 = 0; E205.st3 = 0; return 'SCP-205 event state ' + E205.state + '  (1 = start; 13 = everyone shown; 65 = trigger the ending; 0 = off)'; },
     noclip(){ S.NoClip = !S.NoClip; S.DropSpeed = 0; return 'noclip ' + (S.NoClip ? 'ON  (WASD/stick fly toward where you look, Space up, C down, Shift fast)' : 'OFF'); },
     scp(){ return 'SCP items (give <key>): ' + Object.keys(TPL).filter(k => /^(scp|nav|nvg|1123|doc|badge|emptycup|radio|clipboard|lostkey|coin|ticket|oldbadge|key|bat|supergasmask|gasmask)/.test(k)).join(' ') + '\naliases: 714 1025 860 1123 1499 500 nvg nav 310 ultimate\nteleports: tp <scp number> (see "rooms"); illnesses: disease <cold|pox|cancer|appendicitis|asthma|cardiac|cure>'; },
@@ -3518,22 +3531,6 @@ window.addEventListener('keydown', e=>{
    ============================================================ */
 const ITEM_SPOTS = [['nvgoggles',12.0,3.2],['scp714',13.0,3.2],['scp1025',14.0,3.2],['scp860',15.0,3.2],['scp1123',16.0,3.2],['scp1499',17.0,3.2],['key2',12.0,4.4],['supergasmask',11.0,5.2],['nav0',13.0,4.4],['nav1',14.0,4.4],['nav2',15.0,4.4],['nav3',16.0,4.4],['bat',17.0,4.4],['vest',12.0,5.2],['finevest',13.0,5.2],['veryfinevest',14.0,5.2],['hazmatsuit',15.0,5.2],['firstaid',16.0,5.2],['finefirstaid',17.0,5.2],['firstaid2',12.0,6.4],['veryfinefirstaid',13.0,6.4],['scp500',14.0,6.4],['gasmask',15.0,6.4],['eyedrops',16.0,6.4],['eyedropsred',17.0,6.4],['fineeyedrops',12.0,7.6],['key1',13.0,7.6],['key3',14.0,7.6],['doc173',15.0,7.6],['bat',16.0,7.6],['killbat',17.0,7.6]];
 
-/* Test guard: NPCs.bb NPCtypeGuard (GFX/npcs/guard.b3d, scale 0.29/2.5 from Data/NPCs.ini). Opens fire when you walk in. */
-const GUARD = { x:15.0, z:9.2, y:1.5, yaw:180, on:false, cd:0, flash:0, mdl:null, enabled:true };
-function resetGuard(){ const g = Eng.groundAt(GUARD.x, SPAWN.y-0.5, GUARD.z, 12); GUARD.y = g ? g.y : 1.5; GUARD.on = false; GUARD.cd = 0; GUARD.flash = 0; GUARD.yaw = 180; }
-function updateGuard(){
-  if(!GUARD.enabled) return;
-  GUARD.flash = Math.max(GUARD.flash - F, 0);
-  if(S.KillTimer < 0) return;
-  const dx = S.x-GUARD.x, dz = S.z-GUARD.z, d = Math.hypot(dx,dz);
-  const los = Eng.segClear(GUARD.x, GUARD.y+1.3*0.9, GUARD.z, S.x, S.camY, S.z);
-  if(!GUARD.on && S.z > 4.9 && d < 12 && los){ GUARD.on = true; GUARD.cd = 45; setMsg('"Halt! Intruder in the chamber!"', TICKS*3); }
-  if(!GUARD.on) return;
-  GUARD.yaw = wrap(Math.atan2(-dx, dz)/RAD);
-  if(!los) return;
-  GUARD.cd -= F;
-  if(GUARD.cd <= 0){ GUARD.flash = 6; shoot(clamp(0.9 - d*0.05, 0.35, 0.8)); GUARD.cd = TICKS*rnd(0.9,1.6); }
-}
 const SOUND_LIST = [
   ...[0,1,2,3].map(i=>'SFX/Interact/PickItem'+i+'.ogg'),
   ...[1,2,3,4,5,6,7,8].flatMap(i=>['Step','Run','StepMetal','RunMetal'].map(n=>'SFX/Step/'+n+i+'.ogg')),
@@ -3562,7 +3559,6 @@ async function boot(){
       tex[k] = { mdl:{ parts }, sc };
     }
     window.__ITEMMODEL = tex;
-    GUARD.mdl = await Eng.loadModel('GFX/npcs/guard.b3d', ['GFX/npcs']);
     await loadDoors();
     await load914();
     try{ await load012(); }catch(e){ console.warn('012 assets', e); }
@@ -3583,7 +3579,7 @@ async function boot(){
     warn.textContent = (location.protocol === 'file:' ? 'This page must be served over HTTP (run start_server.bat / start_server.sh in this folder, then open http://localhost:8000). ' : '') + String(e.message || e);
   }
 }
-window.__scp = { E939, D1499, enter1499, E2S2, DOORS, E012, E205, N372, E1048, B1048, E1123, trigger1123, Inventory, setHit1(){ mouseHit1 = true; }, update1162, use1123, updateScpFx, in1123Room, get M914(){ return M914; }, use914, spawnItem, NAV, get MAP(){ return MAP; }, DOORS, useDoor, GUARD, CON, conRun, setConsole, S, Inventory, get items(){return items;}, keys, hit, TPL, setF:(v)=>{F=v;}, pickItem, shoot, dropItem, kill, get F(){return F;}, Eng, get ROOM(){return ROOM;} };
+window.__scp = { E939, D1499, enter1499, E2S2, DOORS, E012, E205, N372, E1048, B1048, E1123, trigger1123, Inventory, setHit1(){ mouseHit1 = true; }, update1162, use1123, updateScpFx, in1123Room, get M914(){ return M914; }, use914, spawnItem, NAV, get MAP(){ return MAP; }, DOORS, useDoor, CON, conRun, setConsole, S, Inventory, get items(){return items;}, keys, hit, TPL, setF:(v)=>{F=v;}, pickItem, shoot, dropItem, kill, get F(){return F;}, Eng, get ROOM(){return ROOM;} };
 
 // ---------------- Main menu (port of Menu.bb UpdateMainMenu; DOM instead of Blitz draw calls) ----------------
 const MENU = (() => {

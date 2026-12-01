@@ -70,6 +70,16 @@
   #respawn:hover::before{inset:calc(4*var(--ms));background:#1e1e1e}
   #respawn span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:1;font:700 calc(58*var(--ms)) 'CB Courier Bold','Courier New',monospace;color:#fff}
   #deadmsg{left:calc(132*var(--ms))!important;top:calc(320*var(--ms));width:calc(390*var(--ms));max-width:none!important;font-size:calc(19*var(--ms))!important;line-height:1.2!important;margin:0!important;color:#fff!important;text-align:left}
+  #pause{background:rgba(0,0,0,.92)!important;--ms:calc(var(--u)*1.0546875)}
+  #ppan{position:relative;width:calc(600*var(--ms));height:calc(600*var(--ms));background:url('GFX/menu/pausemenu.jpg') 0 0/100% 100% no-repeat;font:calc(19*var(--ms)) 'CB Courier','Courier New',monospace;color:#fff;text-align:left}
+  #ppan *{position:absolute;margin:0}
+  #ppan #pmain,#ppan #popts,#ppan #pquit{position:static}
+  #ptitle{left:calc(132*var(--ms));top:calc(12*var(--ms));font:calc(58*var(--ms)) 'CB Courier Bold','Courier New',monospace;font-weight:700;white-space:nowrap;line-height:1.1}
+  #ppan .pl{left:calc(132*var(--ms));white-space:nowrap}
+  .pb{height:calc(60*var(--ms));padding:0!important;border:0!important;background:url('GFX/menu/menuwhite.jpg') 0 0/512px 512px!important;cursor:pointer;pointer-events:auto}
+  .pb::before{content:'';position:absolute;inset:calc(3*var(--ms));background:#000;z-index:0}
+  .pb:hover::before{inset:calc(4*var(--ms));background:#1e1e1e}
+  .pb span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:1;font:700 calc(46*var(--ms)) 'CB Courier Bold','Courier New',monospace;color:#fff}
 
   #deadmsg{max-width:62cqw;font-size:1.45cqw;line-height:1.5;margin:0 0 2.4cqw;color:#cfcfcf}
 
@@ -196,9 +206,12 @@
   </div>
 
   <div class="screen" id="pause">
-    <h1>PAUSED</h1>
-    <h2>The mouse was released</h2>
-    <button class="btn" id="resume">RESUME</button>
+    <div id="ppan"><div id="ptitle">PAUSED</div>
+      <div class="pl" id="pl1" style="top:calc(122*var(--ms))"></div><div class="pl" id="pl2" style="top:calc(142*var(--ms))"></div><div class="pl" id="pl3" style="top:calc(162*var(--ms))"></div>
+      <div id="pmain"><button class="pb" id="resume" style="left:calc(132*var(--ms));top:calc(204*var(--ms));width:calc(390*var(--ms))"><span>Resume</span></button><button class="pb" id="popt" style="left:calc(132*var(--ms));top:calc(279*var(--ms));width:calc(390*var(--ms))"><span>Options</span></button><button class="pb" id="pqt" style="left:calc(132*var(--ms));top:calc(354*var(--ms));width:calc(390*var(--ms))"><span>Quit</span></button></div>
+      <div id="popts" style="display:none"><div class="pl" style="left:calc(132*var(--ms));top:calc(140*var(--ms))">Master volume:</div><input type="range" id="pvol" min="0" max="100" value="100" style="left:calc(132*var(--ms));top:calc(175*var(--ms));width:calc(390*var(--ms));pointer-events:auto"><button class="pb" id="pback1" style="left:calc(233*var(--ms));top:calc(390*var(--ms));width:calc(230*var(--ms))"><span>Back</span></button></div>
+      <div id="pquit" style="display:none"><div class="pl" style="left:calc(132*var(--ms));top:calc(130*var(--ms));width:calc(390*var(--ms));white-space:normal;line-height:1.2">Are you sure you want to quit? Progress is not saved.</div><button class="pb" id="pquit2" style="left:calc(132*var(--ms));top:calc(204*var(--ms));width:calc(390*var(--ms))"><span>Quit</span></button><button class="pb" id="pback2" style="left:calc(233*var(--ms));top:calc(390*var(--ms));width:calc(230*var(--ms))"><span>Back</span></button></div>
+    </div>
   </div>
 
   <div class="screen" id="dead">
@@ -267,7 +280,7 @@
 </style>
 <div id="con"><div id="conlog"></div><div id="conrow"><b>&gt;</b><input id="conin" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="conb" id="consend" type="button">SEND</button><button class="conb" id="conclose" type="button">CLOSE</button></div></div>
 
-<script src="js/engine.js?v=1796158959"></script>
-<script src="js/game.js?v=1796158959"></script>
+<script src="js/engine.js?v=1796159152"></script>
+<script src="js/game.js?v=1796159152"></script>
 </body>
 </html>
