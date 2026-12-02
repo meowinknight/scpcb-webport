@@ -3586,6 +3586,7 @@ function _i173(n){
     n.drag = Math.max(0, (n.drag||0) - F/20); n.dragH && n.dragH.gain && (n.dragH.gain.gain.value = Math.min(n.drag, 1)*0.6);
     return;
   }
+  if(!vis && n.roam && !n.ex && dist < 60){ n.ex = S.x; n.ez = S.z; }
   const dx = (vis ? S.x : (n.ex || n.x)) - n.x, dz = (vis ? S.z : (n.ez || n.z)) - n.z, d = Math.hypot(dx, dz);
   if(vis && dist < 0.65){
     if(S.KillTimer >= 0 && !S.GodMode){
@@ -3631,8 +3632,13 @@ function initIntro(){
   I.invMsg = false; I.leafGiven = false; I.read = 0; I.wait = 0; I.exited = false; I.bsnd = false; I.gas = 0; I.noGas = false; I.gasClosed = false; I.obw = false; I.ranMsg = false; I.paStarted = false; I.paDone = false; I.doc = false; I.shot = 0;
   if(!I.R){
     I.on = false; I.free = true;
-    I.n173 = { kind:'173', x:12.95, y:0, z:9.3, yaw:0, speed:0.38, idle:false, state:0, vis:true, hide:false };
-    const g = Eng.groundAt(12.95, 4.0, 9.3, 6); if(g) I.n173.y = g.y;
+    I.n173 = { kind:'173', x:12.95, y:0, z:9.3, yaw:0, speed:0.38, idle:false, state:0, vis:true, hide:false, roam:true };
+    // like the original: 173 starts in some room well away from the start room, then hunts you
+    const rs = (typeof MAP !== 'undefined' && MAP.rooms ? MAP.rooms : []).filter(q => !q.intro && Math.hypot(q.wx - S.x, q.wz - S.z) > 28 && Math.hypot(q.wx - S.x, q.wz - S.z) < 90);
+    for(let i = 0; i < 30 && rs.length; i++){
+      const q = rs[Math.floor(Math.random()*rs.length)], g = Eng.groundAt(q.wx, (q.wy || 0) + 4.0, q.wz, 8);
+      if(g){ I.n173.x = q.wx; I.n173.z = q.wz; I.n173.y = g.y; I.n173.hunt = false; break; }
+    }
   }
   INTRO.p = loadIntro();
 }
@@ -4022,6 +4028,7 @@ function _i173tele(n){
   for(let i = 0; i < 40; i++){
     const a = rnd(0, 360), r = rnd(14, 24), x = S.x + -sinD(a)*r, z = S.z + cosD(a)*r, g = Eng.groundAt(x, S.y + 1.0, z, 3);
     if(!g || Math.abs(g.y - (S.y - 0.3)) > 1.2) continue;
+    if(Eng.segClear(S.x, S.camY, S.z, x, g.y + 0.5, z)) continue;
     n.x = x; n.z = z; n.y = g.y; n.ex = 0; n.ez = 0; n.px = x; n.pz = z; return true;
   }
   return false;
@@ -4111,7 +4118,7 @@ function tpToRoom(r){
       return 'special rooms: ' + sp.join(', ') + '\nuse: tp <room|scp number|x,y> e.g. tp 914, tp 1162, tp scps, tp 12,5\nscp numbers: ' + Object.keys(SCP_ROOMS).join(' ');
     },
     give(a){ if(a[0] && !TPL[a[0]] && GIVE_ALIAS[String(a[0]).toLowerCase()]) a = [GIVE_ALIAS[String(a[0]).toLowerCase()], ...a.slice(1)]; return baseGive(a); },
-    ver(){ return 'build 1202-1233'; },
+    ver(){ return 'build __BUILD__'; },
     '205'(a){ if(!E205.R) return 'no SCP-205 room on this map'; E205.state = a[0] !== undefined ? Math.max(0, +a[0] || 0) : 1; E205.st2 = 0; E205.st3 = 0; return 'SCP-205 event state ' + E205.state + '  (1 = start; 13 = everyone shown; 65 = trigger the ending; 0 = off)'; },
     noclip(){ S.NoClip = !S.NoClip; S.DropSpeed = 0; return 'noclip ' + (S.NoClip ? 'ON  (WASD/stick fly toward where you look, Space up, C down, Shift fast)' : 'OFF'); },
     scp(){ return 'SCP items (give <key>): ' + Object.keys(TPL).filter(k => /^(leaflet|scp|nav|nvg|1123|doc|badge|emptycup|radio|clipboard|lostkey|coin|ticket|oldbadge|key|bat|supergasmask|gasmask)/.test(k)).join(' ') + '\naliases: 714 1025 860 1123 1499 500 nvg nav 310 ultimate\nteleports: tp <scp number> (see "rooms"); illnesses: disease <cold|pox|cancer|appendicitis|asthma|cardiac|cure>'; },
