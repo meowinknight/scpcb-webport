@@ -3690,6 +3690,7 @@ function updateIntro(){
     /* ---- 1: in the cell until the leaflet was read */
     case 1: {
       I.wait += F;
+      if(!I.leafGiven && I.leaf && (mouseHit1 || hit.KeyE) && Math.hypot(S.x - I.leaf.x, S.z - I.leaf.z) < 2.6 && !Inventory.includes(I.leaf)){ I.leafGiven = true; try{ pickItem(I.leaf); }catch(e){} }
       if(!I.leafGiven && I.wait > 70*10 && I.leaf && !Inventory.some(Boolean)){ I.leafGiven = true; try{ pickItem(I.leaf); setMsg('You picked up the leaflet. Open the inventory and use it.', TICKS*6); }catch(e){} }
       if(!I.invMsg && Inventory.some(Boolean)){ setMsg('Press TAB to open the inventory.', TICKS*7); I.invMsg = true; }
       if(S.SelectedItem) I.read += F/5;
@@ -4069,10 +4070,10 @@ function tpToRoom(r){
       return 'special rooms: ' + sp.join(', ') + '\nuse: tp <room|scp number|x,y> e.g. tp 914, tp 1162, tp scps, tp 12,5\nscp numbers: ' + Object.keys(SCP_ROOMS).join(' ');
     },
     give(a){ if(a[0] && !TPL[a[0]] && GIVE_ALIAS[String(a[0]).toLowerCase()]) a = [GIVE_ALIAS[String(a[0]).toLowerCase()], ...a.slice(1)]; return baseGive(a); },
-    ver(){ return 'build 1202-1218'; },
+    ver(){ return 'build 1202-1223'; },
     '205'(a){ if(!E205.R) return 'no SCP-205 room on this map'; E205.state = a[0] !== undefined ? Math.max(0, +a[0] || 0) : 1; E205.st2 = 0; E205.st3 = 0; return 'SCP-205 event state ' + E205.state + '  (1 = start; 13 = everyone shown; 65 = trigger the ending; 0 = off)'; },
     noclip(){ S.NoClip = !S.NoClip; S.DropSpeed = 0; return 'noclip ' + (S.NoClip ? 'ON  (WASD/stick fly toward where you look, Space up, C down, Shift fast)' : 'OFF'); },
-    scp(){ return 'SCP items (give <key>): ' + Object.keys(TPL).filter(k => /^(scp|nav|nvg|1123|doc|badge|emptycup|radio|clipboard|lostkey|coin|ticket|oldbadge|key|bat|supergasmask|gasmask)/.test(k)).join(' ') + '\naliases: 714 1025 860 1123 1499 500 nvg nav 310 ultimate\nteleports: tp <scp number> (see "rooms"); illnesses: disease <cold|pox|cancer|appendicitis|asthma|cardiac|cure>'; },
+    scp(){ return 'SCP items (give <key>): ' + Object.keys(TPL).filter(k => /^(leaflet|scp|nav|nvg|1123|doc|badge|emptycup|radio|clipboard|lostkey|coin|ticket|oldbadge|key|bat|supergasmask|gasmask)/.test(k)).join(' ') + '\naliases: 714 1025 860 1123 1499 500 nvg nav 310 ultimate\nteleports: tp <scp number> (see "rooms"); illnesses: disease <cold|pox|cancer|appendicitis|asthma|cardiac|cure>'; },
     disease(a){
       const names = ['cold','pox','cancer','appendicitis','asthma','cardiac'], q = String(a[0]||'').toLowerCase();
       if(q === 'cure'){ S.S1025 = [0,0,0,0,0,0]; return 'all SCP-1025 illnesses cured'; }
