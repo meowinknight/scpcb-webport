@@ -3505,7 +3505,7 @@ async function loadIntro(){
     INTRO.mdl.labels = await Eng.loadModel('GFX/map/intro_labels.b3d', ['GFX/map']);
   }catch(e){ console.log('PAGE intro assets ' + e + ' ' + (e && e.stack)); }
   console.log('PAGE intro models ok');
-  try{ await Promise.all(INTRO_SFX.map(p => Eng.audio.load(p))); }catch(e){}
+  try{ Eng.audio.init(); Promise.all(INTRO_SFX.map(p => Eng.audio.load(p))).catch(()=>{}); }catch(e){}
   console.log('PAGE intro loaded'); INTRO.loaded = true; INTRO.loading = false;
 }
 
@@ -4054,7 +4054,7 @@ function tpToRoom(r){
       return 'special rooms: ' + sp.join(', ') + '\nuse: tp <room|scp number|x,y> e.g. tp 914, tp 1162, tp scps, tp 12,5\nscp numbers: ' + Object.keys(SCP_ROOMS).join(' ');
     },
     give(a){ if(a[0] && !TPL[a[0]] && GIVE_ALIAS[String(a[0]).toLowerCase()]) a = [GIVE_ALIAS[String(a[0]).toLowerCase()], ...a.slice(1)]; return baseGive(a); },
-    ver(){ return 'build 1202-1159'; },
+    ver(){ return 'build 1202-1215'; },
     '205'(a){ if(!E205.R) return 'no SCP-205 room on this map'; E205.state = a[0] !== undefined ? Math.max(0, +a[0] || 0) : 1; E205.st2 = 0; E205.st3 = 0; return 'SCP-205 event state ' + E205.state + '  (1 = start; 13 = everyone shown; 65 = trigger the ending; 0 = off)'; },
     noclip(){ S.NoClip = !S.NoClip; S.DropSpeed = 0; return 'noclip ' + (S.NoClip ? 'ON  (WASD/stick fly toward where you look, Space up, C down, Shift fast)' : 'OFF'); },
     scp(){ return 'SCP items (give <key>): ' + Object.keys(TPL).filter(k => /^(scp|nav|nvg|1123|doc|badge|emptycup|radio|clipboard|lostkey|coin|ticket|oldbadge|key|bat|supergasmask|gasmask)/.test(k)).join(' ') + '\naliases: 714 1025 860 1123 1499 500 nvg nav 310 ultimate\nteleports: tp <scp number> (see "rooms"); illnesses: disease <cold|pox|cancer|appendicitis|asthma|cardiac|cure>'; },
@@ -4136,7 +4136,7 @@ async function boot(){
     for(const k of Object.keys(ASSETS)){ const r = Eng.real(ASSETS[k]); ASSETS[k] = r ? encodeURI(r) : ''; }
     $('blinkic').src = ASSETS.hud_blinkicon; $('stamic').src = ASSETS.hud_sprinticon; $('hand').src = ASSETS.hud_hand;
     resetState();
-    if(INTRO.p) await INTRO.p;
+    if(INTRO.p) await Promise.race([INTRO.p, new Promise(r => setTimeout(r, 25000))]);
     for(const it of items){ const m = it.t.mdlData; if(m){ it.mdl = m.mdl; it.sc = m.sc; } }
     clearInterval(tick); go.disabled = false; go.textContent = 'ENTER THE CHAMBER';
     requestAnimationFrame(frame);
