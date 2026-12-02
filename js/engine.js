@@ -74,7 +74,7 @@ class Rd {
 function parseRMesh(buf){
   const r = new Rd(buf), hdr = r.str();
   if(hdr !== 'RoomMesh' && hdr !== 'RoomMesh.HasTriggerBox') throw new Error('not an RMESH: ' + hdr);
-  const out = { surfaces: [], collision: [], models: [], lights: [], sounds: [], playerStart: null };
+  const out = { surfaces: [], collision: [], models: [], lights: [], sounds: [], waypoints: [], playerStart: null };
   let n = r.i4();
   for(let i=0;i<n;i++){
     const tex = [null, null];
@@ -102,7 +102,7 @@ function parseRMesh(buf){
   for(let i=0;i<ne;i++){
     const t = r.str();
     if(t === 'screen'){ r.p += 12; r.str(); }
-    else if(t === 'waypoint'){ r.p += 12; }
+    else if(t === 'waypoint'){ out.waypoints.push([r.f4(),r.f4(),r.f4()]); }
     else if(t === 'light'){ const x=r.f4(),y=r.f4(),z=r.f4(); const range=r.f4(), col=r.str(), it=r.f4(); out.lights.push({x,y,z,range,col,it}); }
     else if(t === 'spotlight'){ const x=r.f4(),y=r.f4(),z=r.f4(); const range=r.f4(), col=r.str(), it=r.f4(); r.str(); r.i4(); r.i4(); out.lights.push({x,y,z,range,col,it}); }
     else if(t === 'soundemitter'){ const x=r.f4(),y=r.f4(),z=r.f4(); out.sounds.push({x,y,z,id:r.i4(),range:r.f4()}); }
@@ -695,6 +695,7 @@ E.loadRoom = async (path, opts = {}) => {
   }
   for(const l of rm.lights){ const c = l.col.split(' ').map(Number); const it = Math.min(l.it*0.8, 1); room.lights.push({ x:TX(l.x*S,l.z*S), y:l.y*S, z:TZ(l.x*S,l.z*S), intensity: ((c[0]+c[1]+c[2])*it/255/3) }); }
   for(const s of rm.sounds) room.sounds.push({ x:TX(s.x*S,s.z*S), y:s.y*S, z:TZ(s.x*S,s.z*S), id:s.id, range:s.range });
+  if(opts.wpOut) for(const w of rm.waypoints) opts.wpOut.push([TX(w[0]*S,w[2]*S), w[1]*S, TZ(w[0]*S,w[2]*S)]);
   if(!room.raw) room.raw = rm;
   if(!opts.defer) E.finishRoom(room);
   return room;

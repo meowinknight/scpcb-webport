@@ -806,6 +806,7 @@ function updateWorld(){
   update372();
   update1499();
   update939();
+  updateIntro();
   }
   updateScpFx();
   update1162();
@@ -856,6 +857,8 @@ function render(){
   push205(list);
   push372(list);
   push939(list);
+  pushIntro(list);
+  if(INTRO.on && !INTRO.free){ cam.fog = [60, 120]; cam.far = 130; }
   if(D1499.in){ list.length = 0; push1499(list); cam.fog = [40, 80]; cam.far = 90; cam.fogc = [96/255, 97/255, 104/255]; Eng.sky = D1499.sky; } else { cam.fogc = null; Eng.sky = null; }
   Eng.drawList = list;
   let dk = darkA; if(navHeld()) dk = Math.max(dk, 0.5); if(S.NV) dk = 0;
@@ -2073,6 +2076,25 @@ const SP_DATA = {
   room1162: { doors:[ [248,-736,90,false,2,false] ], items:[['doc1162',863,152,-953]] },
   room2scps2: { doors:[ [288,576,90,false,3,true], [777,671,90,false,4,false], [556,296,0,false,3,false] ], items:[['scp1499',600,176,-228],['doc1499',840,260,224],['doc500',1152,224,336],['badge',364,5,716]] },
   room2sl: { doors:[ [480,-640,90,false,3,false,[[576,-480,270],null]] ], items:[] },
+  intro173: (() => {
+    const o = [], P = (x, z, a, open, locked, extra) => o.push(Object.assign({ x, z, a, open, key:0, locked }, extra || {}));
+    P(288, 384, 90, false, false, { big:1, b:'none' });                 // 0  chamber door
+    P(-1008, -688, 90, false, true, { b:'none' });                      // 1  airlock
+    P(-2320, -1248, 90, true, true);                                    // 2
+    P(-4352, -1248, 90, true, true);                                    // 3
+    P(-3712, -128, 0, true, false, { y:-385 });                         // 4
+    P(-3712, -2336, 0, false, true, { y:-385 });                        // 5
+    P(-6864, -1248, 90, true, true);                                    // 6
+    P(-5856, -1504, 0, false, true);                                    // 7
+    P(-2432, -1000, 0, false, true, { b:[[-2592, -1016, null], [-2592, -984, null]] });  // 8
+    let cell = -1;
+    for(let zt = 0; zt < 2; zt++){
+      P(-5760, 320 + 896*zt, 0, false, true); P(-8288, 320 + 896*zt, 0, zt === 0, true);
+      for(let xt = 0; xt < 3; xt++) P(-(7424 - 512*xt), 1008 - 480*zt, zt === 0 ? 180 : 0, false, true, { b:'none' });
+      for(let xt = 0; xt < 5; xt++){ if(xt === 2 && zt === 1) cell = o.length; P(-(5120 - 512*xt), 1008 - 480*zt, zt === 0 ? 180 : 0, false, true, { b:'none' }); }
+    }
+    return { doors:o, items:[], cell };
+  })(),
   room3storage_: null, room4info: { doors:[], items:[] },
 };
 function makeSpecialDoors(rooms){
@@ -2111,7 +2133,7 @@ function initSpecials(){
 }
 
 /* SCP object effects — ports of Main.bb: SCP-1025 diseases (UpdateInjuries area, ~4535), SCP-714 (MovePlayer), SCP-1123 (use), SCP-1499 (wear) */
-function scpInit(){ S.I427 = 0; S.T427 = 0; S.S1025 = [0,0,0,0,0,0]; S.Wearing1499 = 0; S._cough = 0; if(typeof init012 === 'function') init012(); if(typeof init205 === 'function') init205(); if(typeof init372 === 'function') init372(); if(typeof init1499 === 'function') init1499(); if(typeof init939 === 'function') init939(); }
+function scpInit(){ S.I427 = 0; S.T427 = 0; S.S1025 = [0,0,0,0,0,0]; S.Wearing1499 = 0; S._cough = 0; if(typeof init012 === 'function') init012(); if(typeof init205 === 'function') init205(); if(typeof init372 === 'function') init372(); if(typeof init1499 === 'function') init1499(); if(typeof init939 === 'function') init939(); if(typeof initIntro === 'function') initIntro(); }
 function scpCough(){
   if(S._cough > 0) return;
   Eng.audio.play('SFX/Character/D9341/Cough' + (1 + Math.floor(Math.random()*3)) + '.ogg', { vol:0.8 }); S._cough = 90;
@@ -3426,6 +3448,550 @@ function push939(list){
   }
 }
 
+/* SCP-173 intro sequence (Case "173" of UpdateEvents.bb 346-1420, FillRoom "173" in MapSystem.bb, NPCtypeGuard/NPCtypeD/NPCtype173 in NPCs.bb).
+   You wake up in a Class-D cell, are escorted by two guards through the corridors to SCP-173's chamber, watch it kill two Class-D and a guard
+   when the lights fail, and are dropped into the start room with SCP-173 hunting you.
+   Simplifications: the guards follow the waypoint graph of the intro room (A*), but cell gas, security cameras, the scientists behind the
+   glass and the second escort team are not ported. */
+const IK = 8/2048;
+const INTRO_WP = [];
+const INTRO = { on:false, free:false, loaded:false, loading:false, R:null, mdl:{}, N:[], adj:null, ph:0, t3:0, es:0, imp:0, st2:0, statue:true, pa:null, ovl:null, lb:0, music:null, doorsC:null, ch:null, n173:null };
+const IS = 'SFX/Room/Intro/';
+const INTRO_SFX = [
+  ...['173Chamber','173Vent','Bang1','Bang2','Bang3','Horror','Light1','Light2','Light3','See173'].map(n => IS + n + '.ogg'),
+  ...['BeforeDoorOpen','CellGas1','CellGas2','Escort1','Escort2','EscortDone1','EscortDone2','EscortDone3','EscortDone4','EscortDone5','EscortKill1','EscortKill2','EscortPissedOff1','EscortPissedOff2','EscortRefuse1','EscortRefuse2','EscortRun','EscortTerminated','ExitCell','ExitCellRefuse1','ExitCellRefuse2','OhAndByTheWay'].map(n => IS + 'Guard/Ulgrin/' + n + '.ogg'),
+  ...[1,2,3,4,5].flatMap(i => ['a','b'].map(c => IS + 'Guard/Conversation' + i + c + '.ogg')), ...[1,2,3,4,5].map(i => IS + 'Guard/Music' + i + '.ogg'), IS + 'Guard/PlayerEscape.ogg',
+  ...['Alert1','Alert2','OhSh','WTF1','WTF2'].map(n => IS + 'Guard/Balcony/' + n + '.ogg'),
+  IS + 'Scientist/Conversation.ogg', ...['Approach173','EnterChamber','Problem','Refuse1','Refuse2','Refuse3'].map(n => IS + 'Scientist/Franklin/' + n + '.ogg'),
+  ...['Breen','DontLikeThis','Gasp'].map(n => IS + 'ClassD/' + n + '.ogg'),
+  IS + 'PA/on.ogg', IS + 'PA/off.ogg', ...[1,2,3,4,5,6].map(i => IS + 'PA/scripted/scripted' + i + '.ogg'), ...[1,2].map(i => IS + 'PA/1/attention' + i + '.ogg'),
+  ...[0,1,2,3,4,5].flatMap(i => ['crew','security'].map(n => IS + 'PA/2/' + n + i + '.ogg')), ...Array.from({length:20}, (_, i) => IS + 'PA/2/scientist' + i + '.ogg'),
+  IS + 'PA/3/callonline.ogg', IS + 'PA/3/report0.ogg', IS + 'PA/3/report1.ogg', ...[1,2,3,4,5,6,7,8,9].map(i => IS + 'PA/numbers/' + i + '.ogg'),
+  ...[0,1,2,3,4,5,6].map(i => IS + 'PA/4/crew' + i + '.ogg'), ...[0,1,2,3,4,5].map(i => IS + 'PA/4/security' + i + '.ogg'), ...[0,1,2,3,4,5,6,7].map(i => IS + 'PA/4/scientist' + i + '.ogg'),
+  ...[0,1,2,3,4,5,6].map(i => IS + 'PA/5/crew' + i + '.ogg'), ...[0,1,2].map(i => IS + 'PA/5/security' + i + '.ogg'), IS + 'PA/5/scientist0.ogg',
+  ...[1,2,3].map(i => 'SFX/SCP/173/NeckSnap' + i + '.ogg'), 'SFX/SCP/173/StoneDrag.ogg', 'SFX/Music/Intro.ogg',
+];
+
+function addIntroRoom(){
+  INTRO.on = false; INTRO.R = null; INTRO_WP.length = 0;
+  if(!(window.__intro || /[?&]intro=1/.test(location.search))) return;
+  let maxZ = -1e9; for(const R of MAP.rooms) maxZ = Math.max(maxZ, R.wz);
+  const R = { sp:'intro173', tpl:'intro173', file:'GFX/map/173bright_opt.rmesh', wx:34, wz:maxZ + 4 + 12 + 2272*IK, angle:0, intro:true, shape:'R1', open:[0,0,0,0] };
+  MAP.rooms.push(R); INTRO.R = R; INTRO.on = true;
+}
+const _iw = (lx, lz) => [INTRO.R.wx + lx*IK, INTRO.R.wz + lz*IK];
+const _ianim = (n, start, quit, speed, loop = true) => {      // Main.bb AnimateNPC
+  let t;
+  if(speed > 0){ t = Math.max(Math.min(n.frame + speed*F, quit), start); if(loop && t >= quit) t = start; }
+  else { if(start < quit){ const q = start; start = quit; quit = q; } if(loop){ t = n.frame + speed*F; if(t < quit) t = start; else if(t > start) t = quit; } else t = Math.max(Math.min(n.frame + speed*F, start), quit); }
+  n.frame = t;
+};
+function _ivoice(n, file, range = 12){ if(n.snd && n.snd.playing){ try{ n.snd.stop(); }catch(_){} } n.snd = play2(IS + file, n.x, n.y + 1.2, n.z, range, 1) || Eng.audio.play(IS + file, { vol:0.01 }); return n.snd; }
+const _ibusy = (n) => !!(n.snd && n.snd.playing);
+function _idoor(i, st){                                        // UseDoor on a locked door: unlock, use, relock
+  const d = DOORS.find(q => q.tag === 'intro173:' + i); if(!d) return;
+  const l = d.locked; d.locked = false; if(st === undefined || d.open !== st) useDoor(d, false); d.locked = l;
+}
+const _idoorOf = (i) => DOORS.find(q => q.tag === 'intro173:' + i);
+
+async function loadIntro(){
+  if(INTRO.loaded || INTRO.loading) return INTRO.p; INTRO.loading = true;
+  const A = (p, t) => loadAnimB3D(p, ['GFX/npcs'], t);
+  try{
+    console.log('PAGE intro load start'); INTRO.mdl.g = []; for(let i = 0; i < 5; i++) INTRO.mdl.g.push(await A('GFX/npcs/guard.b3d'));
+    INTRO.mdl.d = [await A('GFX/npcs/classd.b3d'), await A('GFX/npcs/classd.b3d', 'classd2.jpg'), await A('GFX/npcs/classd.b3d', 'scientist2.jpg'), await A('GFX/npcs/classd.b3d', 'scientist.jpg')];
+    INTRO.mdl.s173 = await Eng.loadModel('GFX/npcs/173_2.b3d', ['GFX/npcs']);
+    INTRO.mdl.statue = await Eng.loadModel('GFX/map/173_2.b3d', ['GFX/map']);
+    INTRO.mdl.labels = await Eng.loadModel('GFX/map/intro_labels.b3d', ['GFX/map']);
+  }catch(e){ console.log('PAGE intro assets ' + e + ' ' + (e && e.stack)); }
+  console.log('PAGE intro models ok');
+  try{ await Promise.all(INTRO_SFX.map(p => Eng.audio.load(p))); }catch(e){}
+  console.log('PAGE intro loaded'); INTRO.loaded = true; INTRO.loading = false;
+}
+
+/* ---- waypoint graph (rmesh waypoints; edges = line of sight, doors ignored) + Dijkstra */
+function _igraph(){
+  const W = INTRO_WP, adj = W.map(() => []), saved = Eng.boxes.map(b => b.on); Eng.boxes.forEach(b => b.on = false);
+  for(let i = 0; i < W.length; i++) for(let j = i + 1; j < W.length; j++){
+    const a = W[i], b = W[j], d = Math.hypot(a[0]-b[0], a[2]-b[2]); if(d > 45) continue;
+    if(Eng.segClear(a[0], a[1] + 0.6, a[2], b[0], b[1] + 0.6, b[2])){ adj[i].push([j, d]); adj[j].push([i, d]); }
+  }
+  Eng.boxes.forEach((b, i) => b.on = saved[i]); INTRO.adj = adj;
+}
+function _ipath(x, z, tx, tz){
+  if(!INTRO.adj) _igraph();
+  const W = INTRO_WP, n = W.length, adj = INTRO.adj.map(a => a.slice());
+  const vis = (px, pz) => { const r = []; W.forEach((w, i) => { const d = Math.hypot(w[0]-px, w[2]-pz); if(d < 45 && Eng.segClear(px, w[1] + 0.6, pz, w[0], w[1] + 0.6, w[2])) r.push([i, d]); }); return r; };
+  const dist = new Array(n + 1).fill(1e9), prev = new Array(n + 1).fill(-1), done = new Array(n + 1).fill(false);
+  for(const [i, d] of vis(x, z)) dist[i] = d;
+  const tv = vis(tx, tz), T = n;                                      // virtual target node
+  for(const [i, d] of tv) adj[i].push([T, d]);
+  for(;;){
+    let u = -1; for(let i = 0; i <= n; i++) if(!done[i] && dist[i] < 1e9 && (u < 0 || dist[i] < dist[u])) u = i;
+    if(u < 0 || u === T) break; done[u] = true;
+    for(const [v, d] of adj[u] || []) if(dist[u] + d < dist[v]){ dist[v] = dist[u] + d; prev[v] = u; }
+  }
+  const out = [[tx, tz]]; if(dist[T] >= 1e9) return out;
+  for(let u = prev[T]; u >= 0; u = prev[u]) out.unshift([W[u][0], W[u][2]]);
+  return out;
+}
+
+/* ---- NPCs */
+function _imk(kind, lx, lz, yaw, mdl, o = {}){
+  const p = _iw(lx, lz), g = Eng.groundAt(p[0], (o.y0 !== undefined ? o.y0 : 1.0), p[1], 4);
+  const n = Object.assign({ kind, x:p[0], z:p[1], y:g ? g.y : 0, yaw, frame:kind === 'g' ? 77 : 210, state:0, curr:0, speed:kind === 'g' ? 0.02 : 0.02, path:null, pi:0, snd:null, mdl, s:kind === 'g' ? 0.116 : (mdl ? 0.5/_meshW(mdl) : 1), vis:true }, o);
+  INTRO.N.push(n); return n;
+}
+function _istep(n, tx, tz, spd){ const dx = tx - n.x, dz = tz - n.z, d = Math.hypot(dx, dz); if(d < 1e-5) return 0; const m = Math.min(spd*F, d); n.x += dx/d*m; n.z += dz/d*m; return d; }
+function _iface(n, tx, tz, s = 15){ n.yaw = curveAngle(Math.atan2(-(tx - n.x), tz - n.z)/RAD, n.yaw, s); }
+function _iwalk(n, spd, ra = 10){        // follow n.path; returns true when finished
+  if(!n.path || n.pi >= n.path.length){ return true; }
+  const t = n.path[n.pi], d = Math.hypot(t[0]-n.x, t[1]-n.z);
+  n.curr = curve(spd, n.curr, ra); _iface(n, t[0], t[1], 10); _istep(n, t[0], t[1], n.curr);
+  if(d < 0.25) n.pi++;
+  return n.pi >= n.path.length;
+}
+function _iAnimNPC(n){        // idle/walk animation by state (guard: NPCs.bb Case 9/10; Class-D: NPCs.bb Case 0/1)
+  if(n.anim === 'free') return;
+  const moving = n.curr > 0.004 && n.mv;
+  if(n.kind === 'g'){
+    if(n.anim === 'aim'){ if(n.frame < 345 || n.frame > 357){ if(n.frame < 302 || n.frame > 344) n.frame = 345; } if(n.frame >= 345){ _ianim(n, 345, 357, 0.2, false); if(n.frame >= 356) n.frame = 302; } else _ianim(n, 302, 344, 0.35, true); }
+    else if(moving){ if(n.frame < 1 || n.frame > 38) n.frame = 1; _ianim(n, 1, 38, n.curr*40, true); }
+    else if(n.frame < 77 || n.frame > 201) n.frame = 77; else _ianim(n, 77, 201, 0.2, true);
+  } else {
+    if(n.anim === 'dead'){ _ianim(n, 0, 19, 0.2, false); return; }
+    if(moving){ if(n.frame < 236 || n.frame > 260) n.frame = 236; _ianim(n, 236, 260, n.curr*18, true); }
+    else if(n.frame < 210 || n.frame > 235) n.frame = 210; else _ianim(n, 210, 235, 0.1, true);
+  }
+}
+function _igy(n){ const g = Eng.groundAt(n.x, n.y + 0.5, n.z, 2); if(g) n.y = g.y; return n.y; }
+
+/* ---- SCP-173 (NPCs.bb NPCtype173): moves only when you cannot see it */
+function _iseen(n){
+  const dx = n.x - S.x, dy = n.y + 0.5 - S.camY, dz = n.z - S.z, d = Math.hypot(dx, dy, dz) || 1;
+  const cp = cosD(S.pitch), vx = -sinD(S.yaw)*cp, vy = -sinD(S.pitch), vz = cosD(S.yaw)*cp;
+  return (dx*vx + dy*vy + dz*vz)/d > 0.52;
+}
+function _i173(n){
+  n.gy = _igy(n);
+  const dist = Math.hypot(S.x - n.x, S.z - n.z);
+  if(n.idle) return;
+  let move = true, vis = false;
+  if(dist < 15){
+    if(dist < 10 && Eng.segClear(S.x, S.camY, S.z, n.x, n.y + 0.5, n.z)){ vis = true; n.ex = S.x; n.ez = S.z; }
+    if((S.BlinkTimer < -16 || S.BlinkTimer > -6) && _iseen(n)) move = false;
+  }
+  if(!move){
+    S.BlurVolume = Math.max(Math.max(Math.min((4.0 - dist)/6.0, 0.9), 0.1), S.BlurVolume);
+    n.drag = Math.max(0, (n.drag||0) - F/20); n.dragH && n.dragH.gain && (n.dragH.gain.gain.value = Math.min(n.drag, 1)*0.6);
+    return;
+  }
+  const dx = (vis ? S.x : (n.ex || n.x)) - n.x, dz = (vis ? S.z : (n.ez || n.z)) - n.z, d = Math.hypot(dx, dz);
+  if(vis && dist < 0.65){
+    if(S.KillTimer >= 0 && !S.GodMode){
+      S.DeathMSG = 'Subject D-9341. Cause of death: Fatal cervical fracture. According to Security Chief Franklin who was present at SCP-173\'s containment chamber during the breach, the subject was killed by SCP-173 as soon as the disruptions in the electrical network started.';
+      n.idle = true; Eng.audio.play('SFX/SCP/173/NeckSnap' + rand(1,3) + '.ogg', { vol:1 }); S.yaw += (rand(0,1) ? 1 : -1)*rand(80,100); kill();
+    }
+    return;
+  }
+  if(d > 0.3){
+    n.yaw = Math.atan2(-dx, dz)/RAD;
+    const pos = [n.x, n.y + 0.4, n.z], sp = n.speed*F; Eng.moveCollider(pos, -sinD(n.yaw)*sp, 0, cosD(n.yaw)*sp, 0.23, 0.23); n.x = pos[0]; n.z = pos[2];
+    n.drag = Math.min((n.drag||0) + F/10, 1);
+    if(!n.dragH || !n.dragH.playing) n.dragH = Eng.audio.play('SFX/SCP/173/StoneDrag.ogg', { vol:0.0, loop:true });
+    if(n.dragH && n.dragH.gain) n.dragH.gain.gain.value = Math.max(0, 1 - dist/12)*0.7;
+  } else { n.ex = 0; n.ez = 0; }
+}
+
+/* ---- overlays (white flash on waking up, light flicker) */
+function _iov(){
+  if(INTRO.ovl) return INTRO.ovl; const st = document.getElementById('stage') || document.body;
+  const mk = (bg) => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:6;opacity:0;background:' + bg; st.appendChild(d); return d; };
+  INTRO.ovl = { w:mk('#fff'), k:mk('#000') }; return INTRO.ovl;
+}
+function _ilookAt(x, y, z, s = 40){
+  const dx = x - S.x, dz = z - S.z, d = Math.hypot(dx, dz) || 1;
+  S.yaw = curveAngle(Math.atan2(-dx, dz)/RAD, S.yaw, s); S.pitch = curveAngle(Math.atan2(S.camY - y, d)/RAD, S.pitch, s);
+}
+
+/* ---- init (called after resetState) */
+function initIntro(){
+  const I = INTRO;
+  for(const n of I.N) if(n.snd){ try{ n.snd.stop(); }catch(_){} }
+  if(I.music){ try{ I.music.stop(); }catch(_){} I.music = null; }
+  if(I.ch){ try{ I.ch.stop(); }catch(_){} I.ch = null; }
+  I.N = []; I.adj = null; I.ph = 0; I.t3 = 1; I.es = 0; I.imp = 0; I.st2 = 0; I.statue = true; I.pa = null; I.lb = 0; I.free = false; I.n173 = null; I.inited = false;
+  I.invMsg = false; I.read = 0; I.wait = 0; I.exited = false; I.bsnd = false; I.gas = 0; I.noGas = false; I.gasClosed = false; I.obw = false; I.ranMsg = false; I.paStarted = false; I.paDone = false; I.doc = false; I.shot = 0;
+  if(!I.R){ I.on = false; return; }
+  INTRO.p = loadIntro();
+}
+function _iboot(){        // first frame the assets are in: create everything the event creates at EventState 0
+  const I = INTRO, R = I.R; I.inited = true;
+  if(typeof ROOM !== 'undefined' && ROOM){ for(const q of [...(ROOM.opaque||[]), ...(ROOM.alpha||[])]) if(q.cx === R.wx && q.cz === R.wz) q.cr = 80; }
+  _igraph();
+  const g = INTRO.mdl.g, d = INTRO.mdl.d;
+  I.g3 = _imk('g', -4096 + rand(-30, 30)*(2048/8)*0.01, 880, 0, g[0], { y0:1 }); I.g3.yaw = 0;
+  I.g4 = _imk('g', -3840, 768, 135, g[1]); I.g5 = _imk('g', -8288, 1096, 180, g[2]);
+  I.g3.yaw = 180; I.g4.yaw = 135 + 180; I.g5.yaw = 0;
+  I.sci = _imk('d', -3712, -2208, 0, d[2], { vis:false }); I.sci.y -= 0.3;
+  I.sci7 = _imk('d', -3361, -2165, 180, d[3]); I.sci7.y = -315*IK;
+  I.cellC = _iw(-4096, 192);
+  I.pl = _iw(-4096, 192);
+  S.x = I.pl[0]; S.z = I.pl[1]; S.y = 0.302; S.camY = 0.9; S.DropSpeed = 0;
+  const lp = _iw(-(2914 + 1024), 40), leaf = spawnItem('leaflet', lp[0], 170*IK, lp[1]); I.leaf = leaf;
+  I.g5.snd = null; I.g5.music = Eng.audio.play(IS + 'Guard/Music' + rand(1,5) + '.ogg', { vol:0, loop:true });
+  I.n173 = { kind:'173', x:0, y:0, z:0, yaw:0, speed:0.38, idle:true, state:0, vis:true };
+  const p5 = _iw(1472, 912); I.n173.x = p5[0]; I.n173.z = p5[1]; I.n173.y = (Eng.groundAt(p5[0], 2, p5[1], 4) || { y:0 }).y;
+  // the 173 statue is the room's own mesh until the player arrives; the live SCP-173 sits at the same place and is hidden until then
+  I.n173.hide = true;
+  Eng.audio.play(IS + 'Light2.ogg', { vol:1 }); S.BlurTimer = 500;
+  try{ I.music = Eng.audio.play('SFX/Music/Intro.ogg', { vol:0.5, loop:true }); }catch(_){}
+}
+
+/* ---- update */
+function updateIntro(){
+  const I = INTRO;
+  if(I.free){ if(I.n173) _i173(I.n173); _inpcAnim(); return; }
+  if(!I.on || !I.loaded || !I.R) return;
+  if(!I.inited){ if(S.KillTimer < 0) return; _iboot(); }
+  const ov = _iov(), R = I.R;
+  I.lb = Math.max(0, I.lb - F/25); ov.k.style.opacity = I.lb > 0 ? String(rnd(0.3, 1)*Math.min(I.lb*3, 1)) : '0';
+  if(S.KillTimer < 0){
+    if(!I.dead){ I.dead = true; if(I.ph >= 3 && I.ph <= 6 && I.shot){ _ivoice(I.g3, 'Guard/Ulgrin/EscortTerminated.ogg', 30); } if(I.music){ try{ I.music.stop(); }catch(_){} I.music = null; } }
+    _inpcAnim(); return;
+  }
+  I.dead = false;
+  S.PSV = Math.max(S.PSV || 0, 0);
+  const g3 = I.g3, g4 = I.g4, g5 = I.g5, doorP = _iw(-1008, -688);
+  switch(I.ph){
+    /* ---- 0: waking up in the cell (cinematic) */
+    case 0: {
+      I.t3 += I.t3 < 3 ? F/100 : F/30;
+      const t = I.t3, k = IK;
+      if(t < 14){
+        S.pitch = 0;
+        const a = Math.min(Math.max((t - 3)/5, 0), 1), b = Math.max((t - 10)/4, 0);
+        let x = R.wx + (-(3224 + 1024))*k, y = 136*k, z = R.wz + 8*k;
+        x += (R.wx + (-(3048 + 1024))*k - x)*Math.min(b, 1);
+        y = t < 10 ? y + 0.2*a : (y + 0.2) + (0.302 + 0.6 - (y + 0.2))*Math.min(b, 1);
+        z += (R.wz + 104*k - z)*a;
+        S.x = x; S.z = z; S.y = 0.302; S.camY = y; S.DropSpeed = 0; S.CurrSpeed = 0;
+        S.pitch = -70 + 70*a + sinD(t*12.857)*5; S.yaw = -60*Math.min(b, 1); S.roll = sinD(t*25.7)*8;
+        ov.w.style.opacity = String(Math.max(0, 0.9 - t/2)); S.BlinkTimer = Math.max(S.BlinkTimer, 0);
+      } else {
+        ov.w.style.opacity = '0'; S.roll = 0; S.pitch = 0; I.ph = 1; I.t3 = 15; I.wait = 0;
+        setMsg('Pick up the paper on the desk.', TICKS*7);
+      }
+      break;
+    }
+    /* ---- 1: in the cell until the leaflet was read */
+    case 1: {
+      I.wait += F;
+      if(!I.invMsg && Inventory.some(Boolean)){ setMsg('Press TAB to open the inventory.', TICKS*7); I.invMsg = true; }
+      if(S.SelectedItem) I.read += F/5;
+      if(I.read > 110 || I.wait > 70*75){ I.ph = 2; I.t3 = 150; }
+      break;
+    }
+    /* ---- 2: the guard opens the cell (EventState3 150..700) */
+    case 2: {
+      const inside = Math.hypot(S.x - I.cellC[0], S.z - I.cellC[1]) <= 1.5;
+      if(!I.bsnd){ _ivoice(g3, 'Guard/Ulgrin/BeforeDoorOpen.ogg'); I.bsnd = true; }
+      else if(!I.exited){
+        if(!_ibusy(g3)){
+          _ivoice(g3, 'Guard/Ulgrin/ExitCell.ogg'); I.exited = true; _idoor(SP_DATA.intro173.cell, true);
+        }
+      } else {
+        I.t3 = Math.min(I.t3 + F/4, 699);
+        if(!inside){
+          if(I.t3 > 250){
+            _ivoice(g3, 'Guard/Ulgrin/Escort' + rand(1,2) + '.ogg');
+            const tx = _iw(-320, -704); g3.path = _ipath(g3.x, g3.z, tx[0], tx[1]); g3.pi = 0; g4.path = _ipath(g4.x, g4.z, tx[0], tx[1]); g4.pi = 0;
+            I.ph = 3; I.t3 = 710; I.imp = 0; I.st2 = 0;
+          }
+        } else {
+          const prev = I.t3 - F/4;
+          if(prev < 350 && I.t3 >= 350) _ivoice(g3, 'Guard/Ulgrin/ExitCellRefuse' + rand(1,2) + '.ogg');
+          else if(prev < 550 && I.t3 >= 550) _ivoice(g3, 'Guard/Ulgrin/CellGas' + rand(1,2) + '.ogg');
+          else if(I.t3 > 630 && !I.noGas){
+            if(!I.gasClosed){ I.gasClosed = true; _idoor(SP_DATA.intro173.cell, false); }
+            S.EyeIrritation = Math.max(S.EyeIrritation + F*4, 1.0); I.gas += F;
+            const lim = R.wz + 490*IK; if(S.z > lim) S.z = lim;
+            if(I.gas > 70*14){ I.noGas = true; _idoor(SP_DATA.intro173.cell, true); }
+          }
+        }
+      }
+      g3.anim = null; break;
+    }
+    /* ---- 3: escort through the corridors (EventState3 710..900) */
+    case 3: {
+      const d3 = Math.hypot(S.x - g3.x, S.z - g3.z), d4 = Math.hypot(S.x - g4.x, S.z - g4.z);
+      // PA announcements once past the first corridor
+      if(!I.paStarted && S.x < R.wx - 5376*IK){
+        I.paStarted = true; const q = ['on.ogg'];
+        if(rand(1,3) === 1) q.push('scripted/scripted' + rand(1,5) + '.ogg', 'off.ogg');
+        else {
+          q.push('1/attention' + rand(1,2) + '.ogg'); const who = ['crew','scientist','security'][rand(0,2)];
+          q.push('2/' + who + (who === 'scientist' ? rand(0,19) : rand(0,5)) + '.ogg');
+          if(rand(1,2) === 1 && who === 'scientist'){ q.push('3/callonline.ogg', 'numbers/' + rand(1,9) + '.ogg'); if(rand(1,2) === 1) q.push('numbers/' + rand(1,9) + '.ogg'); }
+          else { q.push('3/report' + rand(0,1) + '.ogg'); if(who === 'crew'){ q.push('4/crew' + rand(0,6) + '.ogg'); if(rand(1,2) === 1) q.push('5/crew' + rand(0,6) + '.ogg'); } else if(who === 'scientist'){ q.push('4/scientist' + rand(0,7) + '.ogg'); if(rand(1,2) === 1) q.push('5/scientist0.ogg'); } else { q.push('4/security' + rand(0,5) + '.ogg'); if(rand(1,2) === 1) q.push('5/security' + rand(1,2) + '.ogg'); } }
+          q.push('off.ogg');
+        }
+        I.pa = { q, h:null };
+      }
+      if(I.pa){
+        if(!I.pa.h || !I.pa.h.playing){
+          if(I.pa.q.length) I.pa.h = Eng.audio.play(IS + 'PA/' + I.pa.q.shift(), { vol:0.75 });
+          else { I.pa = null; I.paDone = true; const c = rand(1,5); _ivoice(g3, 'Guard/Conversation' + c + 'a.ogg'); _ivoice(g4, 'Guard/Conversation' + c + 'b.ogg'); }
+        }
+      }
+      // guard 3 leads, but only while you keep up (EventState3 710..900 block of the event)
+      if(d3 < 4.0){ g3.mv = true; if(_iwalk(g3, 0.018)) g3.mv = false; I.imp = Math.max(I.imp - F, 0); }
+      else {
+        g3.mv = false; g3.curr = curve(0, g3.curr, 5); _iface(g3, S.x, S.z, 20); I.imp += F;
+        if(d3 > 5.5 && !I.ranMsg){ _ivoice(g3, 'Guard/Ulgrin/EscortRun.ogg'); I.ranMsg = true; }
+        if(I.imp >= 70*8){
+          I.imp = 0;
+          if(I.st2 < 2){ _ivoice(g3, 'Guard/Ulgrin/EscortRefuse' + rand(1,2) + '.ogg'); I.st2 = 3; }
+          else if(I.st2 === 3){ _ivoice(g3, 'Guard/Ulgrin/EscortPissedOff' + rand(1,2) + '.ogg'); I.st2 = 4; }
+          else if(I.st2 === 4){ _ivoice(g3, 'Guard/Ulgrin/EscortKill' + rand(1,2) + '.ogg'); I.st2 = 5; I.imp = 70*5.5; }
+          else if(I.st2 === 5){ g3.anim = 'aim'; I.shot = 1; }
+        }
+      }
+      if(I.st2 === 5){ g3.anim = 'aim'; I.shot2 = (I.shot2||0) + F; if(I.shot2 > 70*2.5 && S.KillTimer >= 0){ S.DeathMSG = 'Subject D-9341. Cause of death: Gunshot wound to the head. The surveillance tapes confirm that the subject was terminated by Agent Ulgrin shortly after the site lockdown was initiated.'; sfx.shot(); kill(); } }
+      else g3.anim = null;
+      // guard 4 stays close behind
+      g4.mv = false; g4.anim = null;
+      if(d4 > 1.8 && Math.hypot(g3.x - S.x, g3.z - S.z) < Math.hypot(g3.x - g4.x, g3.z - g4.z) + 0.5){
+        g4.mv = true; g4.curr = curve(0.018, g4.curr, 10); _iface(g4, S.x, S.z, 10);
+        const pos = [g4.x, g4.y + 0.3, g4.z]; Eng.moveCollider(pos, -sinD(g4.yaw)*g4.curr*F, 0, cosD(g4.yaw)*g4.curr*F, 0.2, 0.2); g4.x = pos[0]; g4.z = pos[2];
+      } else { g4.curr = curve(0, g4.curr, 5); _iface(g4, S.x, S.z, 20); }
+      // guard 5 (the one listening to music) shoots anybody who walks past him alone
+      if(g5){
+        const d5 = Math.hypot(S.x - g5.x, S.z - g5.z);
+        if(g5.music && g5.music.gain) g5.music.gain.gain.value = Math.max(0, 1 - d5/8)*0.5;
+        if(!g5.alert && Math.hypot(g3.x - g5.x, g3.z - g5.z) > 5 && Math.hypot(g4.x - g5.x, g4.z - g5.z) > 5 && d5 < 3.5){
+          g5.alert = true; g5.rel = 70*3; if(g5.music){ try{ g5.music.stop(); }catch(_){} g5.music = null; }
+          Eng.audio.play(IS + 'Guard/PlayerEscape.ogg', { vol:1 });
+        }
+        if(g5.alert){ g5.anim = 'aim'; _iface(g5, S.x, S.z, 8); g5.rel -= F; if(g5.rel <= 0 && S.KillTimer >= 0){ S.DeathMSG = 'Subject D-9341. Cause of death: Gunshot wound to the head. The surveillance tapes confirm that the subject was terminated by a guard while attempting to escape.'; sfx.shot(); kill(); } }
+      }
+      // the Class-D with the headphones behind the glass
+      const s7 = I.sci7; if(s7){ const d7 = Math.hypot(S.x - s7.x, S.z - s7.z); if(d7 < 14 && (!s7.snd || !s7.snd.playing)) s7.snd = Eng.audio.play(IS + 'Scientist/Conversation.ogg', { vol:Math.max(0, 1 - d7/14)*0.7, loop:true }); if(s7.snd && s7.snd.gain) s7.snd.gain.gain.value = Math.max(0, 1 - d7/14)*0.7; s7.yaw = 180 + sinD(performance.now()/20*1)*3; }
+      // arrival at the airlock in front of the chamber
+      if(Math.hypot(g3.x - doorP[0], g3.z - doorP[1]) < 4.5 && Math.hypot(S.x - doorP[0], S.z - doorP[1]) < 5.0) _iarrive();
+      break;
+    }
+    /* ---- 4/5: the guard hands over the document and the airlock opens (EventState3 905..910) */
+    case 4: {
+      _iface(g3, S.x, S.z, 10); g3.mv = false; g3.curr = 0;
+      if(!I.obw){ g3.anim = null; if(!_ibusy(g3)){ I.obw = true; _ivoice(g3, 'Guard/Ulgrin/OhAndByTheWay.ogg'); g3.frame = 358; } }
+      else {
+        g3.anim = 'free'; if(g3.frame <= 481.5) _ianim(g3, 358, 482, 0.4, false); else _ianim(g3, 483, 607, 0.2, true);
+        if(Math.hypot(S.x - g3.x, S.z - g3.z) < 1.5 && _iseen(g3)){
+          handWants1048 = true;
+          if(mouseHit1 || hit.KeyE){
+            mouseHit1 = false; const it = spawnItem('doc173', S.x, S.y, S.z); if(it) pickItem(it);
+            _idoor(1, true); I.ph = 5; g3.frame = 608;
+          }
+        }
+      }
+      break;
+    }
+    case 5: {
+      g3.anim = 'free'; _iface(g3, S.x, S.z, 10);
+      if(g3.frame <= 620.5 && !I.pdone) _ianim(g3, 608, 621, 0.4, false); else { I.pdone = true; g3.anim = null; }
+      if(Math.hypot(S.x - R.wx, S.z - R.wz) < 4.0){
+        _idoor(1, false); I.ph = 6; I.es = 1; I.pdone = false; g3.anim = null; g4.anim = null;
+        _idoor(0, true);         // the chamber door opens
+        I.ch = null;
+      }
+      break;
+    }
+    /* ---- 6..: the chamber (EventState) */
+    default: _ichamber(); break;
+  }
+  if(I.ph >= 6 && I.ph < 20){ const c = _iw(700, 320), dd = Math.hypot(S.x - c[0], S.z - c[1]); if(!I.ch || !I.ch.playing) I.ch = Eng.audio.play(IS + '173Chamber.ogg', { vol:0, loop:true }); if(I.ch && I.ch.gain) I.ch.gain.gain.value = Math.max(0, 1 - dd/6)*0.8; }
+  if(I.ph >= 6 && I.n173 && I.n173.hide){ /* statue visible */ }
+  if(I.sci && I.sci.vis){ I.sci.mv = false; }
+  _inpcAnim();
+}
+function _inpcAnim(){ for(const n of INTRO.N){ if(n.kind === 'd' && n.anim !== 'free' && n.anim !== 'dead' && n.anim !== 'talk'){ n.mv = n.mv && n.curr > 0.004; } _iAnimNPC(n); } }
+
+function _iarrive(){
+  const I = INTRO, R = I.R, mdl = I.mdl;
+  I.ph = 4; I.statue = false; I.n173.hide = false; I.n173.idle = true;
+  I.g0 = _imk('g', 40, 1072, 180, mdl.g[3], { y0:2.2 }); I.g0.yaw = 0; I.g0.anim = null;
+  I.d1 = _imk('d', -80, 526, 0, mdl.d[0]); I.d2 = _imk('d', -128, 320, 0, mdl.d[1]);
+  const f = _iw(1472, 912); for(const d of [I.d1, I.d2]) d.yaw = Math.atan2(-(f[0] - d.x), f[1] - d.z)/RAD;
+  I.sci.vis = true; { const p = _iw(-1190, 456); I.sci.x = p[0]; I.sci.z = p[1]; I.sci.y = (Eng.groundAt(p[0], 2.5, p[1], 4) || { y:450*IK }).y; I.sci.yaw = 0; I.sci.curr = 0; }
+  if(I.g5){ if(I.g5.music){ try{ I.g5.music.stop(); }catch(_){} } I.N.splice(I.N.indexOf(I.g5), 1); I.g5 = null; }
+  if(I.sci7){ if(I.sci7.snd){ try{ I.sci7.snd.stop(); }catch(_){} } I.N.splice(I.N.indexOf(I.sci7), 1); I.sci7 = null; }
+  _ivoice(I.g3, 'Guard/Ulgrin/EscortDone' + rand(1,5) + '.ogg', 25); I.g3.mv = false; I.g3.path = null; I.g4.mv = false;
+  _idoor(2, false);      // the door behind you closes
+}
+function _ichamber(){
+  const I = INTRO, R = I.R, k = IK, sci = I.sci, d1 = I.d1, d2 = I.d2, g0 = I.g0, n173 = I.n173, ph = I.ph;
+  const sx = R.wx;
+  const flick = (v = 1) => { I.lb = Math.max(I.lb, v); };
+  const ci = (n, anim) => { n.anim = anim; };
+  if(ph === 6){          // approach: EventState < 10000
+    if(!I.seeMsg && !n173.hide && Eng.segClear(S.x, S.camY, S.z, n173.x, n173.y + 0.5, n173.z) && _iseen(n173)){ setMsg('Press SPACE to blink.', TICKS*4); Eng.audio.play(IS + 'See173.ogg', { vol:1 }); I.seeMsg = true; }
+    const prev = I.es; I.es = Math.min(I.es + F/3, 5000); const es = I.es;
+    if(es >= 130 && prev < 130) _ivoice(sci, 'Scientist/Franklin/EnterChamber.ogg', 40);
+    let allIn = false;
+    if(es > 230){
+      allIn = true;
+      [[d1, 1, 660, 526], [d2, 2, 700, 320]].forEach(([d, i, tx, tz]) => {
+        const T = _iw(tx, tz);
+        if(Math.hypot(T[0] - d.x, T[1] - d.z) > 0.3){
+          d.mv = false; if(es > 200 + i*30){ d.mv = true; d.curr = curve(0.016, d.curr, 20); _iface(d, T[0], T[1], 15); _istep(d, T[0], T[1], d.curr); }
+          allIn = false;
+        } else { d.mv = false; d.curr = curve(0, d.curr, 5); const f = _iw(1472, 912); _iface(d, f[0], f[1], 15); }
+      });
+      if(S.x < sx + 408*k){
+        if(es >= 450 && prev < 450) _ivoice(sci, 'Scientist/Franklin/Refuse1.ogg', 40);
+        else if(es >= 650 && prev < 650) _ivoice(sci, 'Scientist/Franklin/Refuse2.ogg', 40);
+        else if(es >= 850 && prev < 850){ _idoor(0, false); _ivoice(sci, 'Scientist/Franklin/Refuse3.ogg', 40); }
+        else if(es > 1000){
+          g0.anim = 'aim'; _iface(g0, S.x, S.z, 8); I.sh = (I.sh || 0) + F;
+          if(I.sh > 40 && S.KillTimer >= 0){ I.shot = 1; S.DeathMSG = 'Subject D-9341. Cause of death: Gunshot wound to the head. The surveillance tapes confirm that the subject was terminated by Agent Ulgrin shortly after the site lockdown was initiated.'; sfx.shot(); kill(); }
+        }
+        if(es > 850) S.x = Math.min(S.x, sx + 352*k);
+      } else if(allIn){ I.ph = 7; I.es = 10000; _idoor(0, false); }
+    }
+    const f173 = _iw(1472, 912); sci.mv = false; _iface(sci, S.x, S.z, 20);
+    n173.x = f173[0]; n173.z = f173[1];
+    this_sciAnim(sci, es < 5000);
+    return;
+  }
+  // from here on the player is inside the chamber
+  I.es += F; const es = I.es, prev = es - F;
+  const f173 = _iw(1472, 912), face173 = (n) => _iface(n, n173.x, n173.z, 20);
+  if(ph === 7){          // 10000..14000
+    if(es < 10300) S.x = Math.max(S.x, sx + 352*k);
+    face173(sci); _isciTalk(sci);
+    if(es >= 10300 && prev < 10300){ _ivoice(sci, 'Scientist/Franklin/Approach173.ogg', 40); S.x = Math.max(S.x, sx + 352*k); }
+    else if(es >= 10440 && prev < 10440){ _idoor(0, true); Eng.audio.play(IS + 'Bang1.ogg', { vol:1 }); }
+    else if(es >= 10740 && prev < 10740) _ivoice(sci, 'Scientist/Franklin/Problem.ogg', 40);
+    else if(es >= 11145 && prev < 11145){ Eng.audio.play(IS + 'Light1.ogg', { vol:1 }); play2(IS + 'ClassD/DontLikeThis.ogg', d2.x, d2.y + 1.2, d2.z, 20, 1); }
+    else if(es >= 11561 && prev < 11561){ I.es = 14000; I.ph = 8; Eng.audio.play(IS + 'Horror.ogg', { vol:1 }); play2(IS + 'ClassD/Breen.ogg', d1.x, d1.y + 1.2, d1.z, 20, 1); }
+    if(es >= 10440 && es < 11561 && S.x < sx + 288*k && g0.state !== 12){ g0.state = 12; _ivoice(g0, 'Guard/Balcony/Alert' + rand(1,2) + '.ogg', 30); g0.anim = 'aim'; }
+    if(g0.state === 12){ _iface(g0, S.x, S.z, 8); }
+    if(es > 10560){ if(es < 10750){ d1.mv = true; d1.curr = 0.005; const pf = _iw(1472, 912); _iface(d1, pf[0], pf[1], 15); _istep(d1, pf[0], pf[1], 0.005); } else { d1.mv = false; d1.curr = curve(0, d1.curr, 10); } }
+    return;
+  }
+  if(ph === 8){          // 14000..: lights out, 173 kills the first Class-D, then the second
+    _ilookAt(n173.x, n173.y + 0.6, n173.z, 40);
+    face173(sci); sci.anim = null; I.sciFrame = Math.min(381, Math.max(357, (I.sciFrame||357) + 0.05*F)); if(I.sciFrame >= 381) I.sciFrame = 357; sci.frame = I.sciFrame; sci.anim = 'free';
+    if(es < 14100){
+      if(es < 14060){
+        S.BlinkTimer = Math.max((14000 - es)/2 - rnd(0, 1.0), -10);
+        if(S.BlinkTimer === -10){
+          n173.idle = true; const tx = d1.x - n173.x, tz = d1.z - n173.z, dd = Math.hypot(tx, tz) || 1; n173.yaw = Math.atan2(-tx, tz)/RAD;
+          const m = n173.speed*0.6*F; n173.x += tx/dd*Math.min(m, dd); n173.z += tz/dd*Math.min(m, dd); n173.drag = Math.min((n173.drag||0) + F/10, 1);
+        }
+      } else if(es < 14065){
+        S.BlinkTimer = -10;
+        if(!I.k1){ I.k1 = true; Eng.audio.play('SFX/SCP/173/NeckSnap' + rand(1,3) + '.ogg', { vol:1 }); d1.anim = 'dead'; d1.frame = 0; d1.mv = false; g0.state = 12; _ivoice(g0, 'Guard/Balcony/WTF' + rand(1,2) + '.ogg', 30); g0.anim = 'aim'; }
+        n173.x = d1.x; n173.z = d1.z; n173.yaw = Math.atan2(-(d2.x - n173.x), d2.z - n173.z)/RAD;
+        d2.mv = true; d2.curr = 0.01; d2.frame = d2.frame < 382 || d2.frame > 406 ? 406 : d2.frame; d2.anim = 'free'; _ianim(d2, 406, 382, -0.15, false); d2.x -= -sinD(d2.yaw)*0.01*F; d2.z -= cosD(d2.yaw)*0.01*F;
+      } else {
+        if(!I.k2g){ I.k2g = true; play2(IS + 'ClassD/Gasp.ogg', d2.x, d2.y + 1.2, d2.z, 14, 1); }
+      }
+      if(es > 14080 && prev <= 14080) Eng.audio.play(IS + 'Light3.ogg', { vol:1 });
+      S.CameraShake = 3; flick(0.3);
+    } else if(es < 14200){
+      if(es > 14105){
+        if(!I.k2){ I.k2 = true; Eng.audio.play('SFX/SCP/173/NeckSnap2.ogg', { vol:1 }); d2.anim = 'free'; d2.frame = 50; d2.mv = false; }
+        n173.x = d2.x; n173.z = d2.z; n173.yaw = Math.atan2(-(S.x - n173.x), S.z - n173.z)/RAD;
+      }
+      if(es < 14130){ d2.frame = 50; S.BlinkTimer = -10; flick(1); } else { d2.anim = 'free'; _ianim(d2, 50, 60, 0.2, false); n173.idle = false; }
+      if(es > 14100 && prev <= 14100) Eng.audio.play(IS + 'Bang2.ogg', { vol:1 });
+      if(es < 14150) S.CameraShake = 5;
+      g0.state = 8;
+    } else {
+      d2.anim = 'free'; _ianim(d2, 45, 60, 0.2, false); n173.idle = false;
+      if(es > 14300){
+        if(es > 14600 && es < 14700){ S.BlinkTimer = -10; flick(1); }
+        if(S.x < sx + 448*k){ I.ph = 9; I.es = 20000; n173.idle = true; }
+      }
+    }
+    if(d1.anim === 'dead' && d1.frame < 19) _ianim(d1, 0, 19, 0.2, false);
+    if(es >= 14065 && es < 14200) _ianim(d1, 0, 19, 0.2, false);
+    return;
+  }
+  if(ph === 9){          // 20000..: the balcony guard shoots 173, lights out, 173 kills him, you are dropped into the start room
+    face173(sci);
+    if(es < 20100){ S.CameraShake = 2; return; }
+    if(es < 20200){
+      if(es > 20105 && prev <= 20105){
+        Eng.audio.play(IS + 'Bang3.ogg', { vol:1 }); const p = _iw(-160, 1280); g0.x = p[0]; g0.z = p[1]; g0.y += 0.1; _ivoice(g0, 'Guard/Balcony/OhSh.ogg', 30);
+      }
+      if(es > 20105){ n173.idle = true; _iface(g0, n173.x, n173.z, 5); const p = _iw(-608, 1312); n173.x = p[0]; n173.z = p[1]; n173.y = (Eng.groundAt(p[0], 480*k + 0.3, p[1], 4) || { y:480*k }).y; n173.yaw = Math.atan2(-(g0.x - n173.x), g0.z - n173.z)/RAD; }
+      S.BlinkTimer = -10; flick(1); S.CameraShake = 3; return;
+    }
+    if(es < 20300){
+      g0.anim = 'aim'; _iface(g0, n173.x, n173.z, 5); g0.x += -sinD(g0.yaw + 180)*0.002*F*-1; g0.z += cosD(g0.yaw + 180)*0.002*F*-1;
+      if(es > 20260 && prev <= 20260) Eng.audio.play(IS + 'Light3.ogg', { vol:1 });
+      if(g0.snd === null || !_ibusy(g0)){}
+      return;
+    }
+    // lights out, the guard dies -> to the start room
+    S.BlinkTimer = -10; flick(1); S.CameraShake = 3;
+    Eng.audio.play(IS + 'Light2.ogg', { vol:1 }); Eng.audio.play('SFX/SCP/173/NeckSnap2.ogg', { vol:1 }); Eng.audio.play(IS + '173Vent.ogg', { vol:1 });
+    _iend(); return;
+  }
+}
+function this_sciAnim(sci, on){
+  if(sci.snd && sci.snd.playing){ sci.anim = 'free'; sci.frame = sci.frame >= 325 ? Math.min(328, Math.max(326, sci.frame + 0.02*F)) : Math.min(328, Math.max(320, sci.frame + 0.05*F)); }
+  else { sci.anim = 'free'; sci.frame = Math.max(320, sci.frame - 0.02*F); if(sci.frame > 328 || sci.frame < 320) sci.frame = 320; }
+}
+function _isciTalk(sci){
+  sci.anim = 'free';
+  if(sci.frame < 320 || sci.frame > 328){ sci.frame = 320; }
+  sci.frame = (sci.snd && sci.snd.playing) ? (sci.frame >= 325 ? Math.min(328, Math.max(326, sci.frame + 0.02*F)) : Math.min(328, sci.frame + 0.05*F)) : Math.max(320, sci.frame - 0.02*F);
+}
+function _iend(){
+  const I = INTRO, R = I.R, k = IK;
+  const off = [3712*k - R.wx, 384*k + 0.4, 1312*k - R.wz];          // intro-room frame -> start room (the start room sits at the origin)
+  const mv = (o) => { o.x += off[0]; o.z += off[2]; const g = Eng.groundAt(o.x, 4.0, o.z, 6); o.y = g ? g.y : o.y + off[1]; };
+  const gp = Eng.groundAt(S.x + off[0], 4.0, S.z + off[2], 6);
+  S.x += off[0]; S.z += off[2]; S.y = (gp ? gp.y : off[1]) + 0.35; S.camY = S.y + 0.6; S.DropSpeed = 0;
+  for(const n of [I.g0, I.d1, I.d2]) if(n) mv(n);
+  // SCP-173 appears out of the vent at the far end of the room and hunts you
+  const p = [3712*k - 400*k, 0, 1312*k + 1072*k - 0], n173 = I.n173;
+  n173.x = p[0]; n173.z = p[2]; const g = Eng.groundAt(n173.x, 4.0, n173.z, 6); n173.y = g ? g.y : 0; n173.idle = false; n173.hide = false; n173.ex = 0; n173.ez = 0;
+  I.N = I.N.filter(n => n === I.g0 || n === I.d1 || n === I.d2); if(I.g0){ I.g0.anim = null; I.g0.state = 8; I.g0.mv = false; }
+  if(I.ch){ try{ I.ch.stop(); }catch(_){} I.ch = null; }
+  if(I.music){ try{ I.music.stop(); }catch(_){} I.music = null; }
+  I.on = false; I.free = true; I.ph = 99;
+}
+
+/* ---- draw */
+function pushIntro(list){
+  const I = INTRO; if(!I.R || !I.loaded || !I.inited) return;
+  const R = I.R, k = IK;
+  if(!I.free){
+    const near = Math.abs(S.x - R.wx) < 60 && Math.abs(S.z - R.wz) < 60;
+    if(near && I.statue){
+      if(I.mdl.statue) list.push({ mdl:I.mdl.statue, M:Eng.mat.trs([R.wx, 0, R.wz], 0, 0, 0, [k,k,k]), amb:0.8, dir:0.3 });
+      if(I.mdl.labels) list.push({ mdl:I.mdl.labels, M:Eng.mat.trs([R.wx, 0, R.wz], 0, 0, 0, [k,k,k]), amb:0.8, dir:0.3 });
+    }
+  }
+  for(const n of I.N){
+    if(!n.vis || !n.mdl || Math.hypot(n.x - S.x, n.z - S.z) > 60) continue;
+    n.mdl.setFrame(Math.round(n.frame));
+    const y = _igy(n);
+    if(n.kind === 'g') list.push({ mdl:n.mdl, M:Eng.mat.trs([n.x, y, n.z], n.yaw, -90, 0, [n.s, n.s, n.s]), amb:0.7, dir:0.4 });
+    else list.push({ mdl:n.mdl, M:Eng.mat.trs([n.x, y, n.z], n.yaw, -90, 0, [n.s, n.s, n.s]), amb:0.7, dir:0.4 });
+  }
+  const n = I.n173;
+  if(n && !n.hide && I.mdl.s173){
+    const b = I.mdl.s173.bbox, s = 0.35/((b ? b[5] - b[2] : 1) || 1);
+    list.push({ mdl:I.mdl.s173, M:Eng.mat.trs([n.x, n.gy !== undefined ? n.gy : n.y, n.z], n.yaw + 180, 0, 0, [s, s, s]), amb:0.8, dir:0.4 });
+  }
+}
+
 const CON = {
   help(){ return 'commands: help, clear, door [<n>|all] [open|close|toggle|lock|unlock], map, seed [<s>], godmode [on|off], heal, hurt <n>, shoot, kill, tp <x> <y> <z>, pos, give <item>, items, debug, reset, close'; },
   clear(){ conLog.textContent = ''; },
@@ -3488,7 +4054,7 @@ function tpToRoom(r){
       return 'special rooms: ' + sp.join(', ') + '\nuse: tp <room|scp number|x,y> e.g. tp 914, tp 1162, tp scps, tp 12,5\nscp numbers: ' + Object.keys(SCP_ROOMS).join(' ');
     },
     give(a){ if(a[0] && !TPL[a[0]] && GIVE_ALIAS[String(a[0]).toLowerCase()]) a = [GIVE_ALIAS[String(a[0]).toLowerCase()], ...a.slice(1)]; return baseGive(a); },
-    ver(){ return 'build 1201-2306'; },
+    ver(){ return 'build 1202-1159'; },
     '205'(a){ if(!E205.R) return 'no SCP-205 room on this map'; E205.state = a[0] !== undefined ? Math.max(0, +a[0] || 0) : 1; E205.st2 = 0; E205.st3 = 0; return 'SCP-205 event state ' + E205.state + '  (1 = start; 13 = everyone shown; 65 = trigger the ending; 0 = off)'; },
     noclip(){ S.NoClip = !S.NoClip; S.DropSpeed = 0; return 'noclip ' + (S.NoClip ? 'ON  (WASD/stick fly toward where you look, Space up, C down, Shift fast)' : 'OFF'); },
     scp(){ return 'SCP items (give <key>): ' + Object.keys(TPL).filter(k => /^(scp|nav|nvg|1123|doc|badge|emptycup|radio|clipboard|lostkey|coin|ticket|oldbadge|key|bat|supergasmask|gasmask)/.test(k)).join(' ') + '\naliases: 714 1025 860 1123 1499 500 nvg nav 310 ultimate\nteleports: tp <scp number> (see "rooms"); illnesses: disease <cold|pox|cancer|appendicitis|asthma|cardiac|cure>'; },
@@ -3547,7 +4113,7 @@ async function boot(){
     await Eng.loadManifest();
     await Eng.loadMaterials('Data/materials.ini');
     audio();
-    const roomP = (async () => { const sd = window.__menuSeed || new URLSearchParams(location.search).get('seed') || String(Math.floor(Math.random()*1e9)); MAP = generateMap(sd); const r = await Eng.loadRoom('GFX/map/173_opt.rmesh', { defer:true }); for(const R of MAP.rooms){ if(R.start) continue; await Eng.loadRoom(R.file, { into:r, x:R.wx, z:R.wz, yaw:R.angle, defer:true }); } Eng.finishRoom(r); DOOR_SPECS.push(...MAP.doors); if(MAP.r914) DOOR_SPECS.push(...make914Doors(MAP.r914)); DOOR_SPECS.push(...makeSpecialDoors(MAP.rooms)); return r; })();
+    const roomP = (async () => { const sd = window.__menuSeed || new URLSearchParams(location.search).get('seed') || String(Math.floor(Math.random()*1e9)); MAP = generateMap(sd); addIntroRoom(); const r = await Eng.loadRoom('GFX/map/173_opt.rmesh', { defer:true }); for(const R of MAP.rooms){ if(R.start) continue; await Eng.loadRoom(R.file, { into:r, x:R.wx, z:R.wz, yaw:R.angle, defer:true, wpOut: R.intro ? INTRO_WP : undefined }); } Eng.finishRoom(r); DOOR_SPECS.push(...MAP.doors); if(MAP.r914) DOOR_SPECS.push(...make914Doors(MAP.r914)); DOOR_SPECS.push(...makeSpecialDoors(MAP.rooms)); return r; })();
     const sndP = Eng.audio.loadAll([...SOUND_LIST, ...Object.values(AMB_FILES)]);
     ROOM = await roomP;
     // item models (shared meshes, per-template texture override)
@@ -3570,6 +4136,7 @@ async function boot(){
     for(const k of Object.keys(ASSETS)){ const r = Eng.real(ASSETS[k]); ASSETS[k] = r ? encodeURI(r) : ''; }
     $('blinkic').src = ASSETS.hud_blinkicon; $('stamic').src = ASSETS.hud_sprinticon; $('hand').src = ASSETS.hud_hand;
     resetState();
+    if(INTRO.p) await INTRO.p;
     for(const it of items){ const m = it.t.mdlData; if(m){ it.mdl = m.mdl; it.sc = m.sc; } }
     clearInterval(tick); go.disabled = false; go.textContent = 'ENTER THE CHAMBER';
     requestAnimationFrame(frame);
@@ -3579,7 +4146,7 @@ async function boot(){
     warn.textContent = (location.protocol === 'file:' ? 'This page must be served over HTTP (run start_server.bat / start_server.sh in this folder, then open http://localhost:8000). ' : '') + String(e.message || e);
   }
 }
-window.__scp = { E939, D1499, enter1499, E2S2, DOORS, E012, E205, N372, E1048, B1048, E1123, trigger1123, Inventory, setHit1(){ mouseHit1 = true; }, update1162, use1123, updateScpFx, in1123Room, get M914(){ return M914; }, use914, spawnItem, NAV, get MAP(){ return MAP; }, DOORS, useDoor, CON, conRun, setConsole, S, Inventory, get items(){return items;}, keys, hit, TPL, setF:(v)=>{F=v;}, pickItem, shoot, dropItem, kill, get F(){return F;}, Eng, get ROOM(){return ROOM;} };
+window.__scp = { INTRO, S, Eng, E939, D1499, enter1499, E2S2, DOORS, E012, E205, N372, E1048, B1048, E1123, trigger1123, Inventory, setHit1(){ mouseHit1 = true; }, update1162, use1123, updateScpFx, in1123Room, get M914(){ return M914; }, use914, spawnItem, NAV, get MAP(){ return MAP; }, DOORS, useDoor, CON, conRun, setConsole, S, Inventory, get items(){return items;}, keys, hit, TPL, setF:(v)=>{F=v;}, pickItem, shoot, dropItem, kill, get F(){return F;}, Eng, get ROOM(){return ROOM;} };
 
 // ---------------- Main menu (port of Menu.bb UpdateMainMenu; DOM instead of Blitz draw calls) ----------------
 const MENU = (() => {
@@ -3722,7 +4289,7 @@ const MENU = (() => {
   // START → load the game with the seed, then reveal the in-game briefing screen
   function begin(){
     let seed = (st.seed || '').trim(); if(!seed) seed = String(Date.now() % 1000000000);
-    window.__menuSeed = seed; window.__difficulty = DIFF[st.diff]; window.__saveName = st.name || 'untitled';
+    window.__menuSeed = seed; window.__difficulty = DIFF[st.diff]; window.__saveName = st.name || 'untitled'; window.__intro = !!st.intro;
     st.loading = true; stopMusic(); render();
     try{ window.__boot(); }catch(e){ console.error(e); }
   }
