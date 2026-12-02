@@ -3607,7 +3607,10 @@ function _i173(n){
 function _iov(){
   if(INTRO.ovl) return INTRO.ovl; const st = document.getElementById('stage') || document.body;
   const mk = (bg) => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:6;opacity:0;background:' + bg; st.appendChild(d); return d; };
-  INTRO.ovl = { w:mk('#fff'), k:mk('#000') }; return INTRO.ovl;
+  INTRO.ovl = { w:mk('#fff'), k:mk('#000') };
+  const b = document.createElement('div'); b.textContent = 'SKIP INTRO'; b.style.cssText = 'position:absolute;right:12px;bottom:12px;z-index:60;padding:8px 14px;border:1px solid #888;background:rgba(0,0,0,.6);color:#ccc;font:14px Courier New,monospace;cursor:pointer;user-select:none';
+  const go = (e) => { e.preventDefault(); e.stopPropagation(); introSkip(); }; b.addEventListener('click', go); b.addEventListener('touchend', go);
+  st.appendChild(b); INTRO.skipBtn = b; return INTRO.ovl;
 }
 function _ilookAt(x, y, z, s = 40){
   const dx = x - S.x, dz = z - S.z, d = Math.hypot(dx, dz) || 1;
@@ -3621,7 +3624,7 @@ function initIntro(){
   if(I.music){ try{ I.music.stop(); }catch(_){} I.music = null; }
   if(I.ch){ try{ I.ch.stop(); }catch(_){} I.ch = null; }
   I.N = []; I.adj = null; I.ph = 0; I.t3 = 1; I.es = 0; I.imp = 0; I.st2 = 0; I.statue = true; I.pa = null; I.lb = 0; I.free = false; I.n173 = null; I.inited = false;
-  I.invMsg = false; I.read = 0; I.wait = 0; I.exited = false; I.bsnd = false; I.gas = 0; I.noGas = false; I.gasClosed = false; I.obw = false; I.ranMsg = false; I.paStarted = false; I.paDone = false; I.doc = false; I.shot = 0;
+  I.invMsg = false; I.leafGiven = false; I.read = 0; I.wait = 0; I.exited = false; I.bsnd = false; I.gas = 0; I.noGas = false; I.gasClosed = false; I.obw = false; I.ranMsg = false; I.paStarted = false; I.paDone = false; I.doc = false; I.shot = 0;
   if(!I.R){ I.on = false; return; }
   INTRO.p = loadIntro();
 }
@@ -3687,9 +3690,10 @@ function updateIntro(){
     /* ---- 1: in the cell until the leaflet was read */
     case 1: {
       I.wait += F;
+      if(!I.leafGiven && I.wait > 70*10 && I.leaf && !Inventory.some(Boolean)){ I.leafGiven = true; try{ pickItem(I.leaf); setMsg('You picked up the leaflet. Open the inventory and use it.', TICKS*6); }catch(e){} }
       if(!I.invMsg && Inventory.some(Boolean)){ setMsg('Press TAB to open the inventory.', TICKS*7); I.invMsg = true; }
       if(S.SelectedItem) I.read += F/5;
-      if(I.read > 110 || I.wait > 70*75){ I.ph = 2; I.t3 = 150; }
+      if(I.read > 110 || I.wait > 70*40){ I.ph = 2; I.t3 = 150; }
       break;
     }
     /* ---- 2: the guard opens the cell (EventState3 150..700) */
@@ -3964,7 +3968,7 @@ function _iend(){
   I.N = I.N.filter(n => n === I.g0 || n === I.d1 || n === I.d2); if(I.g0){ I.g0.anim = null; I.g0.state = 8; I.g0.mv = false; }
   if(I.ch){ try{ I.ch.stop(); }catch(_){} I.ch = null; }
   if(I.music){ try{ I.music.stop(); }catch(_){} I.music = null; }
-  I.on = false; I.free = true; I.ph = 99;
+  I.on = false; I.free = true; I.ph = 99; if(I.skipBtn) I.skipBtn.style.display = 'none';
 }
 
 /* ---- draw */
@@ -3990,6 +3994,17 @@ function pushIntro(list){
     const b = I.mdl.s173.bbox, s = 0.35/((b ? b[5] - b[2] : 1) || 1);
     list.push({ mdl:I.mdl.s173, M:Eng.mat.trs([n.x, n.gy !== undefined ? n.gy : n.y, n.z], n.yaw + 180, 0, 0, [s, s, s]), amb:0.8, dir:0.4 });
   }
+}
+
+function introSkip(){
+  const I = INTRO; if(!I.on || I.free) return;
+  const o = I.ovl; if(o){ o.w.style.opacity = '0'; o.k.style.opacity = '0'; }
+  if(!I.d1){ I.g0 = null; }
+  for(const n of I.N) if(n.snd){ try{ n.snd.stop(); }catch(_){} } if(I.g5 && I.g5.music){ try{ I.g5.music.stop(); }catch(_){} }
+  if(I.pa && I.pa.h){ try{ I.pa.h.stop(); }catch(_){} } I.pa = null;
+  S.roll = 0; S.CameraShake = 0; S.BlinkTimer = Math.max(S.BlinkTimer, 0);
+  _iend(); I.n173.hide = true; I.n173.idle = true; I.N = [];
+  if(I.skipBtn) I.skipBtn.style.display = 'none';
 }
 
 const CON = {
@@ -4054,7 +4069,7 @@ function tpToRoom(r){
       return 'special rooms: ' + sp.join(', ') + '\nuse: tp <room|scp number|x,y> e.g. tp 914, tp 1162, tp scps, tp 12,5\nscp numbers: ' + Object.keys(SCP_ROOMS).join(' ');
     },
     give(a){ if(a[0] && !TPL[a[0]] && GIVE_ALIAS[String(a[0]).toLowerCase()]) a = [GIVE_ALIAS[String(a[0]).toLowerCase()], ...a.slice(1)]; return baseGive(a); },
-    ver(){ return 'build 1202-1215'; },
+    ver(){ return 'build 1202-1218'; },
     '205'(a){ if(!E205.R) return 'no SCP-205 room on this map'; E205.state = a[0] !== undefined ? Math.max(0, +a[0] || 0) : 1; E205.st2 = 0; E205.st3 = 0; return 'SCP-205 event state ' + E205.state + '  (1 = start; 13 = everyone shown; 65 = trigger the ending; 0 = off)'; },
     noclip(){ S.NoClip = !S.NoClip; S.DropSpeed = 0; return 'noclip ' + (S.NoClip ? 'ON  (WASD/stick fly toward where you look, Space up, C down, Shift fast)' : 'OFF'); },
     scp(){ return 'SCP items (give <key>): ' + Object.keys(TPL).filter(k => /^(scp|nav|nvg|1123|doc|badge|emptycup|radio|clipboard|lostkey|coin|ticket|oldbadge|key|bat|supergasmask|gasmask)/.test(k)).join(' ') + '\naliases: 714 1025 860 1123 1499 500 nvg nav 310 ultimate\nteleports: tp <scp number> (see "rooms"); illnesses: disease <cold|pox|cancer|appendicitis|asthma|cardiac|cure>'; },
