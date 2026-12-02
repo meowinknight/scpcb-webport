@@ -3589,10 +3589,14 @@ function _i173(n){
   const dx = (vis ? S.x : (n.ex || n.x)) - n.x, dz = (vis ? S.z : (n.ez || n.z)) - n.z, d = Math.hypot(dx, dz);
   if(vis && dist < 0.65){
     if(S.KillTimer >= 0 && !S.GodMode){
-      S.DeathMSG = 'Subject D-9341. Cause of death: Fatal cervical fracture. According to Security Chief Franklin who was present at SCP-173\'s containment chamber during the breach, the subject was killed by SCP-173 as soon as the disruptions in the electrical network started.';
+      S.DeathMSG = !INTRO.R || INTRO.ph < 90 && INTRO.on === false ? 'Subject D-9341. Cause of death: Fatal cervical fracture. Assumed to be attacked by SCP-173.' : 'Subject D-9341. Cause of death: Fatal cervical fracture. According to Security Chief Franklin who was present at SCP-173\'s containment chamber during the breach, the subject was killed by SCP-173 as soon as the disruptions in the electrical network started.';
       n.idle = true; Eng.audio.play('SFX/SCP/173/NeckSnap' + rand(1,3) + '.ogg', { vol:1 }); S.yaw += (rand(0,1) ? 1 : -1)*rand(80,100); kill();
     }
     return;
+  }
+  if(n.roam){
+    n.stuckT = (n.stuckT || 0) + F; const mvd = Math.hypot(n.x - (n.px || n.x), n.z - (n.pz || n.z));
+    if(n.stuckT > 70*3){ if(mvd < 0.4 || dist > 45){ _i173tele(n); } n.px = n.x; n.pz = n.z; n.stuckT = 0; }
   }
   if(d > 0.3){
     n.yaw = Math.atan2(-dx, dz)/RAD;
@@ -3619,13 +3623,17 @@ function _ilookAt(x, y, z, s = 40){
 
 /* ---- init (called after resetState) */
 function initIntro(){
-  const I = INTRO;
+  const I = INTRO; I.at = 0; I.auto = false; if(I.n173 && !I.R) I.n173.hide = true;
   for(const n of I.N) if(n.snd){ try{ n.snd.stop(); }catch(_){} }
   if(I.music){ try{ I.music.stop(); }catch(_){} I.music = null; }
   if(I.ch){ try{ I.ch.stop(); }catch(_){} I.ch = null; }
   I.N = []; I.adj = null; I.ph = 0; I.t3 = 1; I.es = 0; I.imp = 0; I.st2 = 0; I.statue = true; I.pa = null; I.lb = 0; I.free = false; I.n173 = null; I.inited = false;
   I.invMsg = false; I.leafGiven = false; I.read = 0; I.wait = 0; I.exited = false; I.bsnd = false; I.gas = 0; I.noGas = false; I.gasClosed = false; I.obw = false; I.ranMsg = false; I.paStarted = false; I.paDone = false; I.doc = false; I.shot = 0;
-  if(!I.R){ I.on = false; return; }
+  if(!I.R){
+    I.on = false; I.free = true;
+    I.n173 = { kind:'173', x:12.95, y:0, z:9.3, yaw:0, speed:0.38, idle:false, state:0, vis:true, hide:false };
+    const g = Eng.groundAt(12.95, 4.0, 9.3, 6); if(g) I.n173.y = g.y;
+  }
   INTRO.p = loadIntro();
 }
 function _iboot(){        // first frame the assets are in: create everything the event creates at EventState 0
@@ -3654,6 +3662,7 @@ function _iboot(){        // first frame the assets are in: create everything th
 /* ---- update */
 function updateIntro(){
   const I = INTRO;
+  if(!I.on && !I.auto && (!I.n173 || I.n173.hide) && S.KillTimer >= 0){ I.at = (I.at || 0) + F; if(I.at > 70*120){ I.auto = true; spawn173Free(); } }
   if(I.free){ if(I.n173) _i173(I.n173); _inpcAnim(); return; }
   if(!I.on || !I.loaded || !I.R) return;
   if(!I.inited){ if(S.KillTimer < 0) return; _iboot(); }
@@ -3965,7 +3974,7 @@ function _iend(){
   for(const n of [I.g0, I.d1, I.d2]) if(n) mv(n);
   // SCP-173 appears out of the vent at the far end of the room and hunts you
   const p = [3712*k - 400*k, 0, 1312*k + 1072*k - 0], n173 = I.n173;
-  n173.x = p[0]; n173.z = p[2]; const g = Eng.groundAt(n173.x, 4.0, n173.z, 6); n173.y = g ? g.y : 0; n173.idle = false; n173.hide = false; n173.ex = 0; n173.ez = 0;
+  n173.x = p[0]; n173.z = p[2]; const g = Eng.groundAt(n173.x, 4.0, n173.z, 6); n173.y = g ? g.y : 0; n173.idle = false; n173.hide = false; n173.roam = true; n173.ex = 0; n173.ez = 0;
   I.N = I.N.filter(n => n === I.g0 || n === I.d1 || n === I.d2); if(I.g0){ I.g0.anim = null; I.g0.state = 8; I.g0.mv = false; }
   if(I.ch){ try{ I.ch.stop(); }catch(_){} I.ch = null; }
   if(I.music){ try{ I.music.stop(); }catch(_){} I.music = null; }
@@ -3974,9 +3983,9 @@ function _iend(){
 
 /* ---- draw */
 function pushIntro(list){
-  const I = INTRO; if(!I.R || !I.loaded || !I.inited) return;
+  const I = INTRO; if(!I.loaded || (!I.inited && !I.free)) return;
   const R = I.R, k = IK;
-  if(!I.free){
+  if(!I.free && R){
     const near = Math.abs(S.x - R.wx) < 60 && Math.abs(S.z - R.wz) < 60;
     if(near && I.statue){
       if(I.mdl.statue) list.push({ mdl:I.mdl.statue, M:Eng.mat.trs([R.wx, 0, R.wz], 0, 0, 0, [k,k,k]), amb:0.8, dir:0.3 });
@@ -3987,7 +3996,7 @@ function pushIntro(list){
     if(!n.vis || !n.mdl || Math.hypot(n.x - S.x, n.z - S.z) > 60) continue;
     n.mdl.setFrame(Math.round(n.frame));
     const y = _igy(n);
-    if(n.kind === 'g') list.push({ mdl:n.mdl, M:Eng.mat.trs([n.x, y, n.z], n.yaw, -90, 0, [n.s, n.s, n.s]), amb:0.7, dir:0.4 });
+    if(n.kind === 'g') list.push({ mdl:n.mdl, M:Eng.mat.trs([n.x, y, n.z], n.yaw + (INTRO.gyaw||0), INTRO.gp === undefined ? 0 : INTRO.gp, 0, [n.s, n.s, n.s]), amb:0.7, dir:0.4 });
     else list.push({ mdl:n.mdl, M:Eng.mat.trs([n.x, y, n.z], n.yaw, -90, 0, [n.s, n.s, n.s]), amb:0.7, dir:0.4 });
   }
   const n = I.n173;
@@ -4004,18 +4013,50 @@ function introSkip(){
   for(const n of I.N) if(n.snd){ try{ n.snd.stop(); }catch(_){} } if(I.g5 && I.g5.music){ try{ I.g5.music.stop(); }catch(_){} }
   if(I.pa && I.pa.h){ try{ I.pa.h.stop(); }catch(_){} } I.pa = null;
   S.roll = 0; S.CameraShake = 0; S.BlinkTimer = Math.max(S.BlinkTimer, 0);
-  _iend(); I.n173.hide = true; I.n173.idle = true; I.N = [];
+  _iend(); I.N = [];
   if(I.skipBtn) I.skipBtn.style.display = 'none';
 }
 
+/* ---- SCP-173 free roam (outside / after the intro): hunts you wherever you are, teleports closer when it cannot reach you */
+function _i173tele(n){
+  for(let i = 0; i < 40; i++){
+    const a = rnd(0, 360), r = rnd(14, 24), x = S.x + -sinD(a)*r, z = S.z + cosD(a)*r, g = Eng.groundAt(x, S.y + 1.0, z, 3);
+    if(!g || Math.abs(g.y - (S.y - 0.3)) > 1.2) continue;
+    n.x = x; n.z = z; n.y = g.y; n.ex = 0; n.ez = 0; n.px = x; n.pz = z; return true;
+  }
+  return false;
+}
+async function spawn173Free(on = true){
+  const I = INTRO;
+  if(!on){ if(I.n173){ I.n173.hide = true; I.n173.idle = true; } return 'SCP-173 removed.'; }
+  if(I.on && !I.free) return 'The intro is still running.';
+  if(!I.mdl.s173){ try{ I.mdl.s173 = await Eng.loadModel('GFX/npcs/173_2.b3d', ['GFX/npcs']); }catch(e){ return 'could not load SCP-173'; } }
+  I.loaded = true; I.inited = true; I.free = true;
+  if(!I.n173) I.n173 = { kind:'173', x:0, y:0, z:0, yaw:0, speed:0.38, idle:false, state:0, vis:true };
+  const n = I.n173; n.hide = false; n.idle = false; n.roam = true; n.ex = 0; n.ez = 0;
+  _i173tele(n); return 'SCP-173 is loose.';
+}
+
+/* console: 173 [on|off|here] */
+function cmd173(a){
+  const n = INTRO.n173; if(!n) return 'SCP-173 is not loaded.';
+  const v = (a[0] || '').toLowerCase();
+  if(v === 'off'){ n.idle = true; return 'SCP-173 frozen.'; }
+  if(v === 'on'){ n.idle = false; n.hide = false; return 'SCP-173 active.'; }
+  if(v === 'here'){ n.x = S.x - sinD(S.yaw)*6; n.z = S.z + cosD(S.yaw)*6; const g = Eng.groundAt(n.x, S.y + 1, n.z, 4); n.y = g ? g.y : S.y - 0.3; n.idle = false; n.hide = false; n.ex = 0; return 'SCP-173 placed 6 m ahead.'; }
+  return 'usage: 173 on|off|here   (state: ' + (n.idle ? 'frozen' : 'hunting') + ')';
+}
+
 const CON = {
-  help(){ return 'commands: help, clear, door [<n>|all] [open|close|toggle|lock|unlock], map, seed [<s>], godmode [on|off], heal, hurt <n>, shoot, kill, tp <x> <y> <z>, pos, give <item>, items, debug, reset, close'; },
+  scp173(a){ spawn173Free(a[0] !== 'off').then(m => conPrint(m)); return 'working...'; },
+  help(){ return 'commands: help, scp173 [on|off], clear, door [<n>|all] [open|close|toggle|lock|unlock], map, seed [<s>], godmode [on|off], heal, hurt <n>, shoot, kill, tp <x> <y> <z>, pos, give <item>, items, debug, reset, close'; },
   clear(){ conLog.textContent = ''; },
   close(){ setConsole(false); },
   door(a){ return doorCmd(a); },
   map(){ const p = MAP.at[(Math.round(S.x/SPACING) + MAP.start.x) + ',' + (Math.round(S.z/SPACING) + MAP.start.y)]; return 'seed ' + MAP.seed + '  ' + MAP.rooms.length + ' rooms, ' + MAP.doors.length + ' doors (' + MAP.lockedCount + ' locked, lead nowhere)\nS = start, 1 dead end, 2 straight, C corner, 3 T, 4 cross' + (p ? '\nyou are in cell (' + p.x + ',' + p.y + ') ' + p.tpl : '') + '\n' + mapAscii(MAP); },
   seed(a){ if(!a.length) return MAP.seed; setTimeout(() => { location.search = '?seed=' + encodeURIComponent(a.join(' ')); }, 50); return 'reloading with seed ' + a.join(' '); },
   godmode(a){ S.GodMode = a[0] ? a[0]==='on' || a[0]==='1' : !S.GodMode; return 'godmode ' + (S.GodMode?'ON':'OFF'); },
+  '173'(a){ return cmd173(a); },
   heal(){ S.Injuries = 0; S.Bloodloss = 0; S.Infect = 0; return 'healed'; },
   hurt(a){ S.Injuries += parseFloat(a[0]||'0.5'); return 'injuries = ' + S.Injuries.toFixed(2); },
   shoot(){ shoot(1.0); return 'bang'; },
@@ -4070,7 +4111,7 @@ function tpToRoom(r){
       return 'special rooms: ' + sp.join(', ') + '\nuse: tp <room|scp number|x,y> e.g. tp 914, tp 1162, tp scps, tp 12,5\nscp numbers: ' + Object.keys(SCP_ROOMS).join(' ');
     },
     give(a){ if(a[0] && !TPL[a[0]] && GIVE_ALIAS[String(a[0]).toLowerCase()]) a = [GIVE_ALIAS[String(a[0]).toLowerCase()], ...a.slice(1)]; return baseGive(a); },
-    ver(){ return 'build 1202-1223'; },
+    ver(){ return 'build 1202-1233'; },
     '205'(a){ if(!E205.R) return 'no SCP-205 room on this map'; E205.state = a[0] !== undefined ? Math.max(0, +a[0] || 0) : 1; E205.st2 = 0; E205.st3 = 0; return 'SCP-205 event state ' + E205.state + '  (1 = start; 13 = everyone shown; 65 = trigger the ending; 0 = off)'; },
     noclip(){ S.NoClip = !S.NoClip; S.DropSpeed = 0; return 'noclip ' + (S.NoClip ? 'ON  (WASD/stick fly toward where you look, Space up, C down, Shift fast)' : 'OFF'); },
     scp(){ return 'SCP items (give <key>): ' + Object.keys(TPL).filter(k => /^(leaflet|scp|nav|nvg|1123|doc|badge|emptycup|radio|clipboard|lostkey|coin|ticket|oldbadge|key|bat|supergasmask|gasmask)/.test(k)).join(' ') + '\naliases: 714 1025 860 1123 1499 500 nvg nav 310 ultimate\nteleports: tp <scp number> (see "rooms"); illnesses: disease <cold|pox|cancer|appendicitis|asthma|cardiac|cure>'; },
@@ -4162,7 +4203,7 @@ async function boot(){
     warn.textContent = (location.protocol === 'file:' ? 'This page must be served over HTTP (run start_server.bat / start_server.sh in this folder, then open http://localhost:8000). ' : '') + String(e.message || e);
   }
 }
-window.__scp = { INTRO, S, Eng, E939, D1499, enter1499, E2S2, DOORS, E012, E205, N372, E1048, B1048, E1123, trigger1123, Inventory, setHit1(){ mouseHit1 = true; }, update1162, use1123, updateScpFx, in1123Room, get M914(){ return M914; }, use914, spawnItem, NAV, get MAP(){ return MAP; }, DOORS, useDoor, CON, conRun, setConsole, S, Inventory, get items(){return items;}, keys, hit, TPL, setF:(v)=>{F=v;}, pickItem, shoot, dropItem, kill, get F(){return F;}, Eng, get ROOM(){return ROOM;} };
+window.__scp = { INTRO, S, Eng, spawn173Free, E939, D1499, enter1499, E2S2, DOORS, E012, E205, N372, E1048, B1048, E1123, trigger1123, Inventory, setHit1(){ mouseHit1 = true; }, update1162, use1123, updateScpFx, in1123Room, get M914(){ return M914; }, use914, spawnItem, NAV, get MAP(){ return MAP; }, DOORS, useDoor, CON, conRun, setConsole, S, Inventory, get items(){return items;}, keys, hit, TPL, setF:(v)=>{F=v;}, pickItem, shoot, dropItem, kill, get F(){return F;}, Eng, get ROOM(){return ROOM;} };
 
 // ---------------- Main menu (port of Menu.bb UpdateMainMenu; DOM instead of Blitz draw calls) ----------------
 const MENU = (() => {
