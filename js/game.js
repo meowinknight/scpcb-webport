@@ -806,7 +806,7 @@ function updateWorld(){
   update372();
   update1499();
   update939();
-  updateIntro();updateLevers();
+  updateIntro();updateLevers();update049();
   }
   updateScpFx();
   update1162();
@@ -857,7 +857,7 @@ function render(){
   push205(list);
   push372(list);
   push939(list);
-  pushIntro(list);pushLevers(list);
+  pushIntro(list);pushLevers(list);push049(list);
   if(INTRO.on && !INTRO.free){ cam.fog = [60, 120]; cam.far = 130; }
   if(D1499.in){ list.length = 0; push1499(list); cam.fog = [40, 80]; cam.far = 90; cam.fogc = [96/255, 97/255, 104/255]; Eng.sky = D1499.sky; } else { cam.fogc = null; Eng.sky = null; }
   Eng.drawList = list;
@@ -4115,6 +4115,159 @@ function pushLevers(list){
   }
 }
 
+/* SCP-049 — NPCs.bb NPCtype049 (states 2 "active" and 5 "room2sl"); appears when the player enters the room2sl security lab.
+   Path finding follows the room grid (centre -> door -> centre) instead of the original waypoint graph. */
+const E49 = { n:null, mdl:null, loading:false, loaded:false, trig:false, graph:null, map:null, snd:null, pc:null, rate:0, sc:1.5 };
+const E49_S = 'SFX/SCP/049/';
+async function _l49(){
+  if(E49.loading) return; E49.loading = true;
+  try{ E49.mdl = await loadAnimB3D('GFX/npcs/scp-049.b3d', ['GFX/npcs']); }catch(e){ console.warn('049 model', e); }
+  try{ Eng.audio.init(); const L = ['Room2SL1','Room2SL2','Kidnap1','Kidnap2','Spotted1','Spotted2','Spotted3','Spotted4','Spotted5','Spotted6','Spotted7','Searching1','Searching2','Searching3','Searching4','Searching5','Searching6','Searching7','714Equipped','TakeOffHazmat','Step1','Step2','Step3'].map(x => E49_S + x + '.ogg').concat(['SFX/Room/Room2SL049Spawn.ogg','SFX/Horror/Horror12.ogg','SFX/Horror/Horror13.ogg']); Promise.all(L.map(p => Eng.audio.load(p))).catch(()=>{}); }catch(e){}
+  E49.loaded = true;
+}
+function _g49(){            // room grid graph: key "x,y" -> room, neighbours through open sides
+  if(E49.map === MAP && E49.graph) return E49.graph;
+  const at = {}; for(const r of MAP.rooms) if(r.x !== undefined && !r.intro) at[r.x + ',' + r.y] = r;
+  const D = { N:[0,-1,'S'], E:[1,0,'W'], S:[0,1,'N'], W:[-1,0,'E'] };
+  for(const r of Object.values(at)){ r.nb49 = []; for(const dir of r.open || []){ const q = at[(r.x + D[dir][0]) + ',' + (r.y + D[dir][1])]; if(q && (q.open || []).includes(D[dir][2])) r.nb49.push(q); } }
+  E49.map = MAP; E49.graph = at; return at;
+}
+function _room49(x, z){ let b = null, bd = 1e9; for(const r of MAP.rooms){ if(r.intro || r.x === undefined) continue; const d = Math.hypot(r.wx - x, r.wz - z); if(d < bd){ bd = d; b = r; } } return b; }
+function _bfs49(a, b){      // list of world points from room a to room b
+  if(!a || !b) return null; if(a === b) return [[b.wx, b.wz]];
+  const prev = new Map([[a, null]]), q = [a];
+  while(q.length){ const c = q.shift(); if(c === b) break; for(const o of c.nb49 || []) if(!prev.has(o)){ prev.set(o, c); q.push(o); } }
+  if(!prev.has(b)) return null;
+  const rooms = []; for(let c = b; c; c = prev.get(c)) rooms.unshift(c);
+  const pts = []; rooms.forEach((r, i) => { if(i > 0){ const p = rooms[i-1]; pts.push([(p.wx + r.wx)/2, (p.wz + r.wz)/2]); } pts.push([r.wx, r.wz]); });
+  return pts;
+}
+function _snd49(n, f, range = 14){ if(n.sc && n.sc.playing){ try{ n.sc.stop(); }catch(_){} } n.sc = play2(E49_S + f, n.x, n.y + 1.2, n.z, range, 1); return n.sc; }
+function _spawn49(){
+  const R = MAP.rooms.find(r => r.sp === 'room2sl'); if(!R || !E49.mdl) return false;
+  _g49(); const room = R; let best = null, bd = -1;
+  for(const o of room.nb49 || []){ const d = Math.hypot(o.wx - S.x, o.wz - S.z); if(d > bd){ bd = d; best = o; } }
+  const c = best || room, g = Eng.groundAt(c.wx, 4.0, c.wz, 8);
+  E49.n = { x:c.wx, z:c.wz, y:g ? g.y : 0, yaw:0, frame:269, state:5, state2:0, speed:0.015, curr:0, path:null, pi:0, ptimer:0, idle:0, prev:0, tp:0, stuck:0, lx:c.wx, lz:c.wz, dead:false, sc:null, loop:null, hold:0, spotted:false };
+  E49.n.yaw = Math.atan2(-(R.wx - c.wx), R.wz - c.wz)/RAD;
+  return true;
+}
+function _anim49(n, s, q, sp, loop = true){ _ianim(n, s, q, sp, loop); }
+function _sees49(n){        // MeNPCSeesPlayer: line of sight and within the view cone
+  const dx = S.x - n.x, dz = S.z - n.z, d = Math.hypot(dx, dz); if(d > 14) return false;
+  if(!Eng.segClear(n.x, n.y + 1.2, n.z, S.x, S.camY, S.z)) return false;
+  let da = Math.abs(((Math.atan2(-dx, dz)/RAD - n.yaw) % 360 + 540) % 360 - 180); return da < 65 || d < 2.2;
+}
+function update049(){
+  if(typeof MAP === 'undefined' || !MAP) return;
+  if(!E49.loading) _l49();
+  if(E49.pc !== MAP){ E49.pc = MAP; E49.n = null; E49.trig = false; }
+  if(!E49.loaded || S.KillTimer < 0 && !(E49.n && E49.n.state === 3)) return;
+  const R = MAP.rooms.find(r => r.sp === 'room2sl');
+  if(!E49.trig && R && E49.mdl && Math.abs(S.x - R.wx) < 4 && Math.abs(S.z - R.wz) < 4 && S.KillTimer >= 0){ if(_spawn49()) E49.trig = true; }
+  const n = E49.n; if(!n) return;
+  const dist = Math.hypot(S.x - n.x, S.z - n.z), prevF = n.frame;
+  n.gy = Eng.groundAt(n.x, n.y + 0.6, n.z, 2); if(n.gy) n.y = n.gy.y;
+  if(n.state === 3){            // the player was killed
+    _anim49(n, 537, 660, 0.7, false);
+    n.x = curve(S.x, n.x, 20.0); n.z = curve(S.z, n.z, 20.0); n.yaw = curveAngle(S.yaw - 180.0, n.yaw, 40); return;
+  }
+  if(n.idle > 0.1){ n.idle -= F; n.ptimer = 0; if(n.sc && n.sc.playing){ try{ n.sc.stop(); }catch(_){} } n.hide = true; if(n.idle <= 0.1){ n.idle = 0; if(!_tele49(n, true)) n.idle = 70*10; else n.hide = false; } return; }
+  n.hide = false;
+  const sees = _sees49(n);
+  if(n.state === 5){            // standing in the neighbouring room until the player turns up (room2sl event)
+    _anim49(n, 269, 345, 0.2);
+    if(R && Math.abs(S.x - R.wx) < 4 && Math.abs(S.z - R.wz) < 4) S.Music49 = true;
+    if(sees || dist < 6){ n.state = 2; n.state2 = 70*2; n.prev = 0; Eng.audio.play('SFX/Room/Room2SL049Spawn.ogg', { vol:1 }); }
+    if(!n.loop || !n.loop.playing) n.loop = Eng.audio.play('SFX/Horror/Horror12.ogg', { vol:0.2, loop:true });
+    return;
+  }
+  // state 2: active
+  if(dist < 30){
+    if(!n.loop || !n.loop.playing) n.loop = Eng.audio.play('SFX/Horror/Horror12.ogg', { vol:0.0, loop:true });
+    if(n.loop && n.loop.gain) n.loop.gain.gain.value = Math.max(0, 1 - dist/14)*0.5;
+    if(sees || n.state2 > 0){
+      if(n.prev <= 1 && !(n.sc && n.sc.playing)){ _snd49(n, 'Spotted' + rand(1,7) + '.ogg'); n.prev = 2; }
+      n.path = null; n.ptimer = 0; if(sees) n.state2 = 70*2;
+      n.yaw = curveAngle(Math.atan2(-(S.x - n.x), S.z - n.z)/RAD, n.yaw, 10);
+      if(dist < 0.5){
+        if(S.WearingHazmat > 0 || S.Wearing714){
+          S.BlurTimer += F*2.5;
+          if(S.BlurTimer > 250 && S.BlurTimer - F*2.5 <= 250 && n.prev !== 3){ _snd49(n, S.Wearing714 ? '714Equipped.ogg' : 'TakeOffHazmat.ogg'); n.prev = 3; }
+          else if(S.BlurTimer >= 500){ if(S.Wearing714) S.Wearing714 = false; else S.WearingHazmat = 0; S.BlurTimer = 260; S.CameraShake = 2.0; }
+        } else if(!S.GodMode){
+          S.CurrCameraZoom = 20.0; S.BlurTimer = 500.0;
+          S.DeathMSG = 'An active instance of SCP-049-2 was discovered in [REDACTED]. Terminated by Nine-Tailed Fox.';
+          Eng.audio.play('SFX/Horror/Horror13.ogg', { vol:1 }); _snd49(n, 'Kidnap' + rand(1,2) + '.ogg', 20);
+          n.state = 3; n.frame = 537; kill(); return;
+        }
+      } else {
+        n.curr = curve(n.speed, n.curr, 20.0); _mv49(n, S.x, S.z); if(n.prev === 3) n.prev = 2;
+        if(dist < 3.0) _anim49(n, Math.max(Math.min(n.frame, 428), 387), 463, n.curr*38);
+        else if(n.frame > 428){ _anim49(n, Math.min(n.frame, 463), 498, n.curr*38, false); if(n.frame > 497.9) n.frame = 358; }
+        else _anim49(n, Math.max(Math.min(n.frame, 358), 346), 393, n.curr*38);
+      }
+    } else {
+      // look for the player along the room grid
+      if(n.path && n.pi < n.path.length){
+        const t = n.path[n.pi]; n.curr = curve(n.speed, n.curr, 20.0); _mv49(n, t[0], t[1]);
+        if(Math.hypot(t[0] - n.x, t[1] - n.z) < 0.3) n.pi++;
+        _anim49(n, Math.max(Math.min(n.frame, 358), 346), 393, n.curr*38);
+        if(n.prev === 0 && !(n.sc && n.sc.playing)){ _snd49(n, 'Searching' + (rand(1,30) === 1 ? 7 : rand(1,6)) + '.ogg'); n.prev = 1; }
+        if(rand(1,600) === 1 && !(n.sc && n.sc.playing)) n.prev = 0;
+        n.stuck += F; if(n.stuck > 70*6){ n.stuck = 0; if(Math.hypot(n.x - n.lx, n.z - n.lz) < 0.8){ n.path = null; n.ptimer = 70*5; } n.lx = n.x; n.lz = n.z; }
+      } else {
+        n.curr = 0; n.ptimer += F; _anim49(n, 269, 345, 0.2);
+        if(n.ptimer > 70*3){
+          n.ptimer = 0; const a = _room49(n.x, n.z), b = _room49(S.x, S.z); _g49();
+          n.path = _bfs49(a, b); n.pi = 0; n.stuck = 0; n.lx = n.x; n.lz = n.z;
+          if(n.path && n.path.length > 1 && Math.hypot(n.path[0][0] - n.x, n.path[0][1] - n.z) < 0.5) n.pi = 1;
+          if(!n.path){ n.tp = (n.tp || 0) + 1; if(n.tp > 2){ n.tp = 0; _tele49(n, false); } }
+        }
+      }
+    }
+    if(n.curr > 0.005 && ((prevF < 361 && n.frame >= 361) || (prevF < 377 && n.frame >= 377) || (prevF < 431 && n.frame >= 431) || (prevF < 447 && n.frame >= 447))) play2(E49_S + 'Step' + rand(1,3) + '.ogg', n.x, n.y, n.z, 8, 0.9);
+  } else {
+    // out of range: teleport closer or go idle for a minute (NPCs.bb TeleportCloser)
+    if(n.loop && n.loop.gain) n.loop.gain.gain.value = 0;
+    if(rand(1,3) === 1) _tele49(n, false); else n.idle = 70*60;
+  }
+  n.state2 = Math.max(n.state2 - F, 0);
+}
+function _mv49(n, tx, tz){
+  const yaw = Math.atan2(-(tx - n.x), tz - n.z)/RAD; n.yaw = curveAngle(yaw, n.yaw, 10);
+  const pos = [n.x, n.y + 0.4, n.z], sp = n.curr*F; Eng.moveCollider(pos, -sinD(n.yaw)*sp, 0, cosD(n.yaw)*sp, 0.23, 0.23); n.x = pos[0]; n.z = pos[2];
+  // open doors on the way (plain doors only)
+  for(const d of DOORS){ if(d.open || d.locked || d.keycard > 0 || d.cp) continue; if(Math.abs(d.x - n.x) < 1.3 && Math.abs(d.z - n.z) < 1.3 && Math.abs(d.y - n.y) < 1.5) useDoor(d, false); }
+}
+function _tele49(n, fromIdle){   // a room two or three doors from the player, out of sight
+  _g49(); const pr = _room49(S.x, S.z); if(!pr) return false; const c = [];
+  for(const a of pr.nb49 || []) for(const b of a.nb49 || []) if(b !== pr && !(pr.nb49 || []).includes(b)) c.push(b);
+  for(let i = c.length - 1; i > 0; i--){ const j = Math.floor(Math.random()*(i + 1)); [c[i], c[j]] = [c[j], c[i]]; }
+  for(const r of c){
+    const g = Eng.groundAt(r.wx, 4.0, r.wz, 8); if(!g) continue;
+    if(Eng.segClear(S.x, S.camY, S.z, r.wx, g.y + 1.2, r.wz)) continue;
+    n.x = r.wx; n.z = r.wz; n.y = g.y; n.path = null; n.ptimer = 70*2; n.hide = false; return true;
+  }
+  return false;
+}
+function push049(list){
+  const n = E49.n; if(!n || n.hide || !E49.mdl || Math.hypot(n.x - S.x, n.z - S.z) > 60) return;
+  E49.mdl.setFrame(Math.round(n.frame));
+  const s = 1.2*(E49.sc || 1);
+  list.push({ mdl:E49.mdl, M:Eng.mat.trs([n.x, n.y - 0.0, n.z], n.yaw + (E49.yo || 0), E49.po || 0, 0, [s, s, s]), amb:0.7, dir:0.4 });
+}
+function cmd049(a){
+  const v = (a[0] || '').toLowerCase();
+  if(!E49.loaded) return 'SCP-049 is still loading.';
+  if(v === 'here' || v === 'spawn'){
+    if(!E49.n && !_spawn49()) return 'no room2sl in this map';
+    const n = E49.n; n.x = S.x - sinD(S.yaw)*8; n.z = S.z + cosD(S.yaw)*8; const g = Eng.groundAt(n.x, S.y + 1, n.z, 4); n.y = g ? g.y : S.y - 0.3; n.state = 2; n.idle = 0; n.hide = false; n.path = null; E49.trig = true; return 'SCP-049 placed 8 m ahead.';
+  }
+  if(v === 'off'){ if(E49.n){ E49.n.idle = 70*3600; E49.n.hide = true; } return 'SCP-049 removed.'; }
+  return 'usage: 049 here|off';
+}
+
 const CON = {
   scp173(a){ spawn173Free(a[0] !== 'off').then(m => conPrint(m)); return 'working...'; },
   help(){ return 'commands: help, scp173 [on|off], clear, door [<n>|all] [open|close|toggle|lock|unlock], map, seed [<s>], godmode [on|off], heal, hurt <n>, shoot, kill, tp <x> <y> <z>, pos, give <item>, items, debug, reset, close'; },
@@ -4124,7 +4277,7 @@ const CON = {
   map(){ const p = MAP.at[(Math.round(S.x/SPACING) + MAP.start.x) + ',' + (Math.round(S.z/SPACING) + MAP.start.y)]; return 'seed ' + MAP.seed + '  ' + MAP.rooms.length + ' rooms, ' + MAP.doors.length + ' doors (' + MAP.lockedCount + ' locked, lead nowhere)\nS = start, 1 dead end, 2 straight, C corner, 3 T, 4 cross' + (p ? '\nyou are in cell (' + p.x + ',' + p.y + ') ' + p.tpl : '') + '\n' + mapAscii(MAP); },
   seed(a){ if(!a.length) return MAP.seed; setTimeout(() => { location.search = '?seed=' + encodeURIComponent(a.join(' ')); }, 50); return 'reloading with seed ' + a.join(' '); },
   godmode(a){ S.GodMode = a[0] ? a[0]==='on' || a[0]==='1' : !S.GodMode; return 'godmode ' + (S.GodMode?'ON':'OFF'); },
-  '173'(a){ return cmd173(a); },
+  '173'(a){ return cmd173(a); }, '049'(a){ return cmd049(a); },
   heal(){ S.Injuries = 0; S.Bloodloss = 0; S.Infect = 0; return 'healed'; },
   hurt(a){ S.Injuries += parseFloat(a[0]||'0.5'); return 'injuries = ' + S.Injuries.toFixed(2); },
   shoot(){ shoot(1.0); return 'bang'; },
@@ -4271,7 +4424,7 @@ async function boot(){
     warn.textContent = (location.protocol === 'file:' ? 'This page must be served over HTTP (run start_server.bat / start_server.sh in this folder, then open http://localhost:8000). ' : '') + String(e.message || e);
   }
 }
-window.__scp = { INTRO, S, Eng, spawn173Free, E939, D1499, enter1499, E2S2, DOORS, E012, E205, N372, E1048, B1048, E1123, trigger1123, Inventory, setHit1(){ mouseHit1 = true; }, update1162, use1123, updateScpFx, in1123Room, get M914(){ return M914; }, use914, spawnItem, NAV, get MAP(){ return MAP; }, DOORS, useDoor, CON, conRun, setConsole, S, Inventory, get items(){return items;}, keys, hit, TPL, setF:(v)=>{F=v;}, pickItem, shoot, dropItem, kill, get F(){return F;}, Eng, get ROOM(){return ROOM;} };
+window.__scp = { E49, INTRO, S, Eng, spawn173Free, E939, D1499, enter1499, E2S2, DOORS, E012, E205, N372, E1048, B1048, E1123, trigger1123, Inventory, setHit1(){ mouseHit1 = true; }, update1162, use1123, updateScpFx, in1123Room, get M914(){ return M914; }, use914, spawnItem, NAV, get MAP(){ return MAP; }, DOORS, useDoor, CON, conRun, setConsole, S, Inventory, get items(){return items;}, keys, hit, TPL, setF:(v)=>{F=v;}, pickItem, shoot, dropItem, kill, get F(){return F;}, Eng, get ROOM(){return ROOM;} };
 
 // ---------------- Main menu (port of Menu.bb UpdateMainMenu; DOM instead of Blitz draw calls) ----------------
 const MENU = (() => {
