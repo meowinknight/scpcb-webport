@@ -1444,6 +1444,20 @@ const ROOM_SET = {                                    // rooms.ini zone-1 templa
   R3:  [['room3',100],['room3_2',100],['room3_3',20]],
   R4:  [['room4',100],['room4_2',80]],
 };
+// HCZ (zone 2) and EZ (zone 3) generic templates from rooms.ini [file, commonness]
+const ROOM_SET_Z = [ROOM_SET, {
+  R1:  [['endroom2',100]],
+  R2:  [['tunnel',100],['tunnel2',70],['room2pipes',50],['room2pit',75],['room2pipes2',70],['room2tesla_hcz',100]],
+  R2C: [['room2Ctunnel',40]],
+  R3:  [['room3pit',100],['room3tunnel',100],['room3z2',100]],
+  R4:  [['room4pit',100],['4tunnels',100]],
+}, {
+  R1:  [['endroom',100]],
+  R2:  [['room2z3',75],['room2offices',30],['room2offices2',20],['room2offices3',20],['room2toilets',30],['room2tesla',100],['room2z3_2',25]],
+  R2C: [['room2Cz3',100]],
+  R3:  [['room3z3',100]],
+  R4:  [['room4z3',100]],
+}];
 // openings by shape and angle (derived from CreateMap's angle choice + the shouldSpawnDoor tables)
 const OPENINGS = {
   R1:  { 0:'N', 90:'E', 180:'S', 270:'W' },
@@ -1582,13 +1596,13 @@ function generateMap(seedStr){
   }
 
   // ---- create the rooms (grid y runs south, like the game)
-  const pick = shape => { const set_ = ROOM_SET[shape]; let tot = 0; for(const t of set_) tot += t[1]; const r = Rand(tot); let acc = 0; for(const t of set_){ acc += t[1]; if(r > acc - t[1] && r <= acc) return t[0]; } return set_[0][0]; };
+  const pick = (shape, zn = 0) => { const set_ = ROOM_SET_Z[zn][shape]; let tot = 0; for(const t of set_) tot += t[1]; const r = Rand(tot); let acc = 0; for(const t of set_){ acc += t[1]; if(r > acc - t[1] && r <= acc) return t[0]; } return set_[0][0]; };
   const rooms = []; const at = {};
   let startRoom = null;
   for(y = H-1; y >= 1; y--){
     for(x = 1; x <= W-2; x++){
       const v = mt(x,y);
-      if(v === 255){ const cp = y > H/2 ? 'checkpoint1' : 'checkpoint2'; const r = { x, y, shape:'R2', angle:0, tpl: cp, sp: cp, cp:true }; rooms.push(r); at[x+','+y] = r; }
+      if(v === 255){ const cp = y > H/2 ? 'checkpoint1' : 'checkpoint2'; const r = { x, y, shape:'R2', angle:0, zone: cp === 'checkpoint1' ? 0 : 1, tpl: cp, sp: cp, cp:true }; rooms.push(r); at[x+','+y] = r; }
       else if(v > 0){
         const n = bit(mt(x+1,y)) + bit(mt(x-1,y)) + bit(mt(x,y+1)) + bit(mt(x,y-1));
         let shape, angle = 0;
@@ -1606,7 +1620,7 @@ function generateMap(seedStr){
           shape = 'R3';
           if(!mt(x,y-1)) angle = 180; else if(!mt(x-1,y)) angle = 90; else if(!mt(x+1,y)) angle = 270;
         } else shape = 'R4';
-        const r = { x, y, shape, angle, tpl: pick(shape) };
+        const r = { x, y, shape, angle, zone: GetZone(y), tpl: pick(shape, GetZone(y)) };
         if(shape === 'R1' && !startRoom){ r.start = true; startRoom = r; }       // MapRoom(ROOM1,0) = "start"
         rooms.push(r); at[x+','+y] = r;
       }
