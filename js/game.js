@@ -1076,7 +1076,7 @@ function respawn(){
   lockPointer();
 }
 
-const BLOCK = new Set(['Tab','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ControlLeft']);
+const BLOCK = new Set(['Tab','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ControlLeft','AltLeft','AltRight']);
 window.addEventListener('keydown', e=>{
   if(BLOCK.has(e.code) || (e.code==='F3')) e.preventDefault();
   if(!e.repeat){ hit[e.code] = true; }
@@ -1087,7 +1087,7 @@ window.addEventListener('keydown', e=>{
   if(e.code==='KeyG' && !e.repeat){ S.GodMode = !S.GodMode; setMsg(S.GodMode ? 'GODMODE ON' : 'GODMODE OFF', TICKS*3); }
   if(e.code==='KeyH' && !e.repeat && S.KillTimer>=0 && !S.InvOpen){ shoot(1.0); }
   if(e.code==='KeyR' && !e.repeat) respawn();
-  if(e.code==='KeyL' && !e.repeat) { /* spare */ }
+  if((e.code==='AltLeft' || e.code==='AltRight') && !e.repeat && S.KillTimer>=0){ S.NoClip = !S.NoClip; S.DropSpeed = 0; setMsg(S.NoClip ? 'NOCLIP ON' : 'NOCLIP OFF', TICKS*2); }
 });
 window.addEventListener('keyup', e=>{ keys[e.code] = false; });
 window.addEventListener('blur', ()=>{ for(const k in keys) keys[k]=false; });
