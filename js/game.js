@@ -806,7 +806,7 @@ function updateWorld(){
   update372();
   update1499();
   update939();
-  updateIntro();
+  updateIntro();updateLevers();
   }
   updateScpFx();
   update1162();
@@ -857,7 +857,7 @@ function render(){
   push205(list);
   push372(list);
   push939(list);
-  pushIntro(list);
+  pushIntro(list);pushLevers(list);
   if(INTRO.on && !INTRO.free){ cam.fog = [60, 120]; cam.far = 130; }
   if(D1499.in){ list.length = 0; push1499(list); cam.fog = [40, 80]; cam.far = 90; cam.fogc = [96/255, 97/255, 104/255]; Eng.sky = D1499.sky; } else { cam.fogc = null; Eng.sky = null; }
   Eng.drawList = list;
@@ -1274,8 +1274,10 @@ function resetDoors(){
     if(d.single) d.boxes[1].on = false;
     if(d.open){ for(let i = 0; i < 400 && d.openstate < 180; i++) stepDoor(d, 1, true); }   // created open: let it finish sliding
     else d.zo = (d.dir === 0 || d.dir === 4) ? DOOR_ZO : 0;
+    d.timer = sp.timer || 0; d.uid = sp.uid; d.linkUid = sp.linkUid; d.cp = sp.cp || 0;
     DOORS.push(d); doorBoxes(d);
   }
+  for(const d of DOORS) if(d.linkUid) d.link = DOORS.find(q => q.uid === d.linkUid);
 }
 const DOOR_ZO = 8.0 * (8/2048);                       // MoveEntity d\obj, 0, 0, 8*RoomScale when closed (dir 0)
 function slabMatrix(d, i){
@@ -1299,6 +1301,7 @@ function doorBoxes(d){
   }
 }
 function doorSfx(d, open){
+  if(d.cp){ play2('SFX/Door/DoorCheckpoint.ogg', d.x, d.y+0.6, d.z); return; }
   const f = d.dir === 3 ? 'SFX/Door/Elevator' + (open ? 'Open' : 'Close') + rand(1,3) + '.ogg' : d.dir === 2 ? 'SFX/Door/Door2' + (open ? 'Open' : 'Close') + rand(1,3) + '.ogg' : d.dir === 1 ? 'SFX/Door/BigDoor' + (open ? 'Open' : 'Close') + rand(1,2) + '.ogg' : 'SFX/Door/Door' + (open ? 'Open' : 'Close') + rand(1,3) + '.ogg';
   play2(f, d.x, d.y+0.6, d.z);
 }
@@ -1332,6 +1335,7 @@ function useDoor(d, showmsg=true, playsfx=true){
   d.open = !d.open;
   if(playsfx) doorSfx(d, d.open);
   if(d.open) d.timerstate = d.timer;
+  if(d.link && d.link.open !== d.open){ d.link.open = d.open; if(d.open) d.link.timerstate = d.link.timer; }
 }
 function stepDoor(d, f, silent){          // Main.bb UpdateDoors, movement part (Case 0 and Case 1)
   const K = d.fastopen + 1;
@@ -1584,7 +1588,7 @@ function generateMap(seedStr){
   for(y = H-1; y >= 1; y--){
     for(x = 1; x <= W-2; x++){
       const v = mt(x,y);
-      if(v === 255){ const r = { x, y, shape:'R2', angle:0, tpl: pick('R2') }; rooms.push(r); at[x+','+y] = r; }
+      if(v === 255){ const cp = y > H/2 ? 'checkpoint1' : 'checkpoint2'; const r = { x, y, shape:'R2', angle:0, tpl: cp, sp: cp, cp:true }; rooms.push(r); at[x+','+y] = r; }
       else if(v > 0){
         const n = bit(mt(x+1,y)) + bit(mt(x-1,y)) + bit(mt(x,y+1)) + bit(mt(x,y-1));
         let shape, angle = 0;
@@ -1609,7 +1613,7 @@ function generateMap(seedStr){
     }
   }
   // ---- CreateMap zone-1 special rooms: MapRoom(type,index) = name, SetRoom() slides to the next free slot
-  const byShape = { R1: rooms.filter(r => r.shape === 'R1'), R2: rooms.filter(r => r.shape === 'R2'), R2C: rooms.filter(r => r.shape === 'R2C'), R3: rooms.filter(r => r.shape === 'R3'), R4: rooms.filter(r => r.shape === 'R4') };
+  const byShape = { R1: rooms.filter(r => r.shape === 'R1'), R2: rooms.filter(r => r.shape === 'R2' && !r.cp), R2C: rooms.filter(r => r.shape === 'R2C'), R3: rooms.filter(r => r.shape === 'R3'), R4: rooms.filter(r => r.shape === 'R4') };
   const MR = { R1:{}, R2:{}, R2C:{}, R3:{}, R4:{} };
   MR.R1[0] = 'start';
   const SetRoom = (name, type, pos, minp, maxp) => {
@@ -1631,6 +1635,7 @@ function generateMap(seedStr){
   MR.R3[fl((0.2 + rnd()*0.6)*R3[0])] = 'room3storage';
   MR.R2C[fl(0.5*R2C[0])] = 'room1162';
   MR.R4[fl(0.3*R4[0])] = 'room4info';
+  SetRoom('room2ccont', 'R2C', fl(0.8*R2C[0]), 1, R2C[0] - 1);
   const SPFILE = { '914':'machineroom', start:null, lockroom:'lockroom', room1162:'room1162', room4info:'room4info', room3storage:'room3storage', roompj:'roompj', room1archive:'room1archive', room205:'room205', room1123:'1123' };
   let r914 = null;
   for(const shp of Object.keys(MR)){
@@ -2076,6 +2081,9 @@ const SP_DATA = {
   room1162: { doors:[ [248,-736,90,false,2,false] ], items:[['doc1162',863,152,-953]] },
   room2scps2: { doors:[ [288,576,90,false,3,true], [777,671,90,false,4,false], [556,296,0,false,3,false] ], items:[['scp1499',600,176,-228],['doc1499',840,260,224],['doc500',1152,224,336],['badge',364,5,716]] },
   room2sl: { doors:[ [480,-640,90,false,3,false,[[576,-480,270],null]] ], items:[] },
+  checkpoint1: { doors:[ { x:48, z:-128, a:0, open:false, key:3, locked:true, b:[[-152,-352,null],[-152,96,null]], timer:350, link:1, cp:1 }, { x:-352, z:-128, a:0, open:false, key:3, locked:true, timer:350, link:0, cp:1 } ], items:[] },
+  checkpoint2: { doors:[ { x:-48, z:128, a:0, open:false, key:5, locked:false, b:[[152,-96,null],[152,352,null]], timer:350, link:1, cp:2 }, { x:352, z:128, a:0, open:false, key:5, locked:false, timer:350, link:0, cp:2 } ], items:[] },
+  room2ccont: { doors:[ [64,368,180,false,2,false] ], items:[] },
   intro173: (() => {
     const o = [], P = (x, z, a, open, locked, extra) => o.push(Object.assign({ x, z, a, open, key:0, locked }, extra || {}));
     P(288, 384, 90, false, false, { big:1, b:'none' });                 // 0  chamber door
@@ -2106,7 +2114,7 @@ function makeSpecialDoors(rooms){
       const d = Array.isArray(raw) ? { x:raw[0], z:raw[1], a:raw[2], open:raw[3], key:raw[4], locked:raw[5], b:raw[6] } : raw;
       const px = d.x*k, pz = d.z*k, a = d.a*RAD, rx = Math.cos(a), rz = Math.sin(a), fx = -Math.sin(a), fz = Math.cos(a);
       const [wx, wz] = P(px, pz);
-      const sp = { name: R.sp + ' door ' + (i+1), tag: R.sp + ':' + i, x:wx, y:(d.y||0)*k, z:wz, angle:A + d.a, big: d.big || 0, open:d.open, locked:d.locked, key:d.key, buttons:'both' };
+      const sp = { name: R.sp + ' door ' + (i+1), tag: R.sp + ':' + i, x:wx, y:(d.y||0)*k, z:wz, angle:A + d.a, big: d.big || 0, open:d.open, locked:d.locked, key:d.key, buttons:'both', timer:d.timer||0, cp:d.cp||0, uid:R.x+','+R.y+':'+i, linkUid: d.link !== undefined ? R.x+','+R.y+':'+d.link : null };
       if(d.bd){ sp.buttons = 'none'; sp.btnDefs = d.bd.map(b => { const p = P(b[0]*k, b[1]*k); return { p:[p[0], b[3] !== undefined ? b[3]*k : 0.7, p[1]], yaw:A + b[2] }; }); }
       else if(d.b === 'none') sp.buttons = 'none';
       else if(d.b){
@@ -4052,6 +4060,59 @@ function cmd173(a){
   if(v === 'on'){ n.idle = false; n.hide = false; return 'SCP-173 active.'; }
   if(v === 'here'){ n.x = S.x - sinD(S.yaw)*6; n.z = S.z + cosD(S.yaw)*6; const g = Eng.groundAt(n.x, S.y + 1, n.z, 4); n.y = g ? g.y : S.y - 0.3; n.idle = false; n.hide = false; n.ex = 0; return 'SCP-173 placed 6 m ahead.'; }
   return 'usage: 173 on|off|here   (state: ' + (n.idle ? 'frozen' : 'hunting') + ')';
+}
+
+/* Checkpoints + levers: checkpoint1/2 (linked keycard doors, 5 s timers, zone sounds), room2sl lever that locks checkpoint1, room2ccont lever panel */
+const LV = { list:[], map:null, snd:false, ready:false, base:null, handle:null, loading:false };
+const LV_DEF = {
+  room2sl:   [{ lx:-49,  ly:689,  lz:912, by:0,   role:'chk' }],
+  room2ccont:[{ lx:-240, ly:1104, lz:632, by:-90, role:'l1' }, { lx:-240, ly:1104, lz:568, by:-90, role:'l2' }, { lx:-240, ly:1104, lz:504, by:-90, role:'rd' }]
+};
+async function _lvLoad(){
+  if(LV.loading) return; LV.loading = true;
+  try{ LV.base = await Eng.loadModel('GFX/map/leverbase.x', ['GFX/map']); LV.handle = await Eng.loadModel('GFX/map/leverhandle.x', ['GFX/map']); }catch(e){ console.warn('levers', e); }
+  try{ Eng.audio.init(); Promise.all(['SFX/Door/DoorCheckpoint.ogg','SFX/Ambient/ToZone2.ogg','SFX/Ambient/ToZone3.ogg','SFX/Interact/LeverFlip.ogg'].map(p => Eng.audio.load(p))).catch(()=>{}); }catch(e){}
+  LV.ready = true;
+}
+function _lvBuild(){
+  const k = 8/2048; LV.map = MAP; LV.list = [];
+  for(const R of MAP.rooms){
+    for(const d of (R.sp && LV_DEF[R.sp]) || []){
+      const p = r914xf(R, d.lx*k, d.lz*k);
+      LV.list.push({ R, role:d.role, by:d.by, p:[p[0], d.ly*k, p[1]], on:true, pitch:80 });
+    }
+    if(R.cp) R.passed = false;
+  }
+}
+function updateLevers(){
+  if(typeof MAP === 'undefined' || !MAP || S.KillTimer < 0) return;
+  if(!LV.loading) _lvLoad();
+  if(LV.map !== MAP) _lvBuild();
+  for(const L of LV.list){
+    const near = Math.abs(S.x - L.p[0]) < 3 && Math.abs(S.z - L.p[2]) < 3;
+    if(near && rayHit(L.p, 0.22, 1.1) && !S.InvOpen){
+      handWants1048 = true;
+      if(mouseHit1 || hit.KeyE){ mouseHit1 = false; hit.KeyE = false; L.on = !L.on; play2('SFX/Interact/LeverFlip.ogg', L.p[0], L.p[1], L.p[2], 10, 1); }
+    }
+    L.pitch = curve(L.on ? 80 : -80, L.pitch, 6);
+  }
+  // the checkpoint-1 gate is locked while the lever in the room2sl security lab is up (UpdateEvents "checkpoint"/"room2sl"); checkpoint 2 is only locked by the 008 event
+  const sl = LV.list.find(L => L.role === 'chk'), lock1 = sl ? sl.on : false;
+  for(const d of DOORS) if(d.cp) d.locked = d.cp === 1 ? lock1 : false;
+  // zone announcement when crossing the gate
+  for(const R of MAP.rooms){
+    if(!R.cp || R.passed) continue;
+    if(Math.abs(S.x - R.wx) < 4 && Math.abs(S.z - R.wz) < 4 && S.z < R.wz){ R.passed = true; Eng.audio.play(R.sp === 'checkpoint1' ? 'SFX/Ambient/ToZone2.ogg' : 'SFX/Ambient/ToZone3.ogg', { vol:1 }); }
+  }
+}
+function pushLevers(list){
+  if(!LV.base || !LV.handle || !LV.map) return;
+  const s = 0.04;
+  for(const L of LV.list){
+    if(Math.abs(S.x - L.p[0]) > 34 || Math.abs(S.z - L.p[2]) > 34) continue;
+    list.push({ mdl:LV.base, M:Eng.mat.trs(L.p, L.R.angle + L.by, 0, 0, [s,s,s]), amb:0.5, dir:0.5 });
+    list.push({ mdl:LV.handle, M:Eng.mat.trs(L.p, L.R.angle + L.by + 180, L.pitch, 0, [s,s,s]), amb:0.5, dir:0.5 });
+  }
 }
 
 const CON = {
